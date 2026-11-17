@@ -84,8 +84,8 @@ final class WallpaperController {
     // MARK: Settings
 
     private func setAlphas(_ s: Settings) {
-        bgAlpha = UInt8((s.backgroundOpacity * 255).rounded())
-        contentAlpha = UInt8((s.contentOpacity * 255).rounded())
+        bgAlpha = Settings.alpha(s.backgroundOpacity)
+        contentAlpha = Settings.alpha(s.contentOpacity)
     }
 
     /// Applies new settings: core options, opacities, and - only when the grid's size or place

@@ -11,7 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The first sample only primes the counters; the second, this long after it, gives rates.
     static let primeDelay: Double = 0.5
 
-    private var settings = Settings.load()
+    /// The one source of truth: the menu, the settings window and the reload all go through it.
+    private let store = SettingsStore(Settings.load()) { $0.save() }
+    private var settings: Settings { store.current }
     private var bridge: CoreBridge?
     private var controller: WallpaperController?
     private var statusItem: StatusItemController?
@@ -33,12 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        var options = settings.coreOptions
-        if CoreBridge(options: options) == nil {
-            WallpaperController.note("the core refused theme '\(options.theme)': using default")
-            options.theme = "default"
-        }
-        guard let bridge = CoreBridge(options: options) else {
+        // One bridge; the default theme only when the stored one is refused.
+        var fallback = settings.coreOptions
+        fallback.theme = "default"
+        let first = CoreBridge(options: settings.coreOptions)
+        if first == nil { WallpaperController.note("the core refused theme '\(settings.theme)': using default") }
+        guard let bridge = first ?? CoreBridge(options: fallback) else {
             WallpaperController.note("the core refused the options")
             NSApp.terminate(nil)
             return
@@ -51,12 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         statusItem = StatusItemController(
             isPaused: { [weak self] in self?.settings.paused ?? false },
-            togglePause: { [weak self] in
-                guard let self else { return }
-                var s = self.settings
-                s.paused.toggle()
-                self.change(s)
-            },
+            togglePause: { [weak self] in self?.store.update(from: .menu) { $0.paused.toggle() } },
             openSettings: { [weak self] in self?.openSettings() })
 
         reloadObserver = DistributedNotificationCenter.default().addObserver(
@@ -65,10 +62,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 WallpaperController.note("reload: settings re-read from the defaults")
-                self.apply(Settings.load())
-                self.settingsWindow?.refresh(self.settings)
+                self.store.replace(Settings.load(), from: .reload)
                 self.snapshot()
             }
+        }
+
+        store.observe { [weak self] old, new, _ in
+            NotificationCenter.default.post(name: Settings.didChange, object: nil)
+            self?.apply(old: old, new: new)
         }
 
         // Even a paused dashboard shows one frame: prime, then draw once.
@@ -92,17 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Settings
 
-    /// A change from inside the app: save, tell whoever listens, apply.
-    private func change(_ new: Settings) {
-        let new = new.clamped()
-        new.save()
-        NotificationCenter.default.post(name: Settings.didChange, object: nil)
-        apply(new)
-    }
-
-    private func apply(_ new: Settings) {
-        let old = settings
-        settings = new
+    /// Called by the store after every change (it has already saved a change from the app).
+    private func apply(old: Settings, new: Settings) {
         controller?.apply(new)
         if new.paused != old.paused {
             WallpaperController.note(new.paused ? "paused" : "resumed")
@@ -120,9 +112,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openSettings(tab: Int? = nil) {
         if settingsWindow == nil {
-            settingsWindow = SettingsWindowController(settings: settings) { [weak self] in self?.change($0) }
+            settingsWindow = SettingsWindowController(store: store)
         }
-        settingsWindow?.show(settings, tab: tab)
+        settingsWindow?.show(tab: tab)
     }
 
     // MARK: Ticks

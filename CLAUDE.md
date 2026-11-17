@@ -24,7 +24,8 @@ core/                      Rust wrapper crate termstats-desktop-core (staticlib)
 Scripts/build_core.sh      builds core/target/release/libtermstats_desktop_core.a
 Sources/CTermstatsCore/    C module: include/termstats_core.h (VERBATIM copy), module.modulemap, dummy.c
 Sources/DesktopCore/       CoreBridge.swift: CoreOptions, GridCell, GridFrame, CoreBridge
-                           Settings (one Codable blob, Anchor + placement maths), L10n (EN/DE table)
+                           Settings (one Codable blob, Anchor + placement maths), SettingsStore
+                           (the single source of truth), L10n (EN/DE table)
                            GridMetrics (font size -> whole-pixel cell, fit), GlyphAtlas (alpha masks),
                            Blitter (GridFrame -> BGRA premultiplied pixels, changed cells only)
 Sources/TermstatsDesktop/  the app: main, AppDelegate (timer at settings.interval, applies settings),
@@ -117,13 +118,22 @@ the test go red, restore) - a test never seen failing is no guarantee.
   chrome HEADER/CLOCK/VERSION/BRAND from the four switches, FOOTER iff `showBrand` (the footer only
   carries the brand here), HINT never. The core drops header fields by width: at 100 columns the
   version is not drawn even when on.
-- Apply: the window (or the menu's Pause) saves, posts `Settings.didChange` and calls
-  `AppDelegate.apply`, which calls `WallpaperController.apply` (core options; unknown theme ->
+- ONE source of truth: `SettingsStore` (DesktopCore). The menu (`update(from: .menu)`), the
+  settings window (`update(from: .window)`, one field per control, applied to the store's CURRENT
+  value) and the reload (`replace(from: .reload)`, not saved back) all go through it; nobody keeps
+  a copy. ⚠️ The first version kept a copy in the window: with the window open, the menu's Pause
+  was reverted by the next edit in the window (review finding). Observers get (old, new, source):
+  the window refreshes its controls on changes from elsewhere, the AppDelegate applies every change.
+  Pinned in `SettingsStoreTests` (change from A visible to B before B writes; B's write keeps A's field).
+- Apply: the store saves, the AppDelegate posts `Settings.didChange` and calls `apply(old:new:)`,
+  which calls `WallpaperController.apply` (core options; unknown theme ->
   default; opacities into every surface; windows rebuilt ONLY when `geometryDiffers` - font size,
   anchor, inset, max columns/rows, displays), restarts the timer on a new interval, stops it on
   `paused` (windows keep the last frame; resuming takes a fresh baseline sample first), then
   redraws without sampling. ⚠️ The core reads `loadavg()` at draw time, so a redraw while paused
   can show a new load average - the timer is stopped all the same (check the exit line's ticks).
+- Opacities become alphas through `Settings.alpha` (clamped, NaN = 0, never traps). The bridge
+  is created once at launch, a second time with theme "default" only if the first is refused.
 - Placement: `Anchor.origin(in: visibleFrame, ...)` - inset points from the anchored edges, a
   centred axis ignores the inset, whole pixels; `fitArea` shrinks the fit area by the inset on
   every side except for `.center`.
@@ -148,7 +158,9 @@ the test go red, restore) - a test never seen failing is no guarantee.
 - `TSD_SNAPSHOT_DIR=<dir>` writes PNGs after the first frame and after every reload:
   `snapN-w<window>.png` (what each wallpaper window holds: margins + the shown surface at its
   grid frame, over grey) and `snapN-settings.png` (the settings window via `CALayer.render(in:)`;
-  the tab strip comes out as a blank pill there - an artefact). Works while the screen is locked
+  the tab strip comes out as a blank pill there - an artefact; `snapN-settings.pdf` is the same
+  window through AppKit's draw path, where the strip shows its five labels but dark-mode white
+  labels vanish on the transparent page). Works while the screen is locked
   or asleep, when `screencapture -l` fails with "could not create image from window".
   ⚠️ `cacheDisplay(in:to:)` was tried first and drops all label text and check marks.
 - `TSD_VERIFY=1` - see Renderer.

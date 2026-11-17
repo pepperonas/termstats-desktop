@@ -1,13 +1,14 @@
 import AppKit
 import DesktopCore
 
-/// The settings window: plain AppKit, five tabs. Every control writes one field of `Settings`
-/// and hands the result to `onChange`, which saves and applies it at once - there is no
-/// "Apply" button. `refresh` puts outside changes (reload notification) back into the controls.
+/// The settings window: plain AppKit, five tabs. Every control reads the store's CURRENT
+/// settings and writes its one field through `store.update` - there is no "Apply" button and no
+/// private copy that could later write a stale value back (the menu's Pause or a reload changing
+/// a field while the window is open). The window observes the store and refreshes its controls.
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
-    private var settings: Settings
-    private let onChange: (Settings) -> Void
+    private let store: SettingsStore
+    private var settings: Settings { store.current }
     private var window: NSWindow?
     private var tabView: NSTabView?
     /// Puts the current settings into every control.
@@ -21,17 +22,27 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let fontSizes: [Double] = [9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32]
     static let intervals: [Double] = [0.5, 1, 2, 3, 5, 10, 15, 30, 60]
 
-    init(settings: Settings, onChange: @escaping (Settings) -> Void) {
-        self.settings = settings
-        self.onChange = onChange
+    init(store: SettingsStore) {
+        self.store = store
         super.init()
+        store.observe { [weak self] old, new, source in
+            guard let self, self.window != nil else { return }
+            // A click in the window already shows its own change; only the display list must
+            // follow (deferred: the sender's target is replaced by the rebuild).
+            if source == .window {
+                for load in self.loaders { load() }   // dependent labels (percentages, sizes)
+                if old.displayIDs != new.displayIDs { DispatchQueue.main.async { self.rebuildDisplays() } }
+            } else {
+                self.refresh()
+            }
+        }
     }
 
     // MARK: Showing
 
-    func show(_ settings: Settings, tab: Int?) {
+    func show(tab: Int?) {
         if window == nil { build() }
-        refresh(settings)
+        refresh()
         if let tab, let tabView, tab >= 0, tab < tabView.numberOfTabViewItems { tabView.selectTabViewItem(at: tab) }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
@@ -60,20 +71,21 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         layer.render(in: ctx)
         guard let image = ctx.makeImage() else { return }
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+        // The same window through AppKit's drawing path (draw(_:) into PDF): the tab strip's labels
+        // come out here, `render(in:)` loses them.
+        try? view.dataWithPDF(inside: view.bounds).write(to: url.deletingPathExtension().appendingPathExtension("pdf"))
         WallpaperController.note("snapshot \(url.lastPathComponent)")
     }
 
-    func refresh(_ settings: Settings) {
-        self.settings = settings
+    /// Puts the store's current settings into every control.
+    func refresh() {
         rebuildDisplays()
         for load in loaders { load() }
     }
 
+    /// Writes one change through the store, applied to its current value.
     private func update(_ change: (inout Settings) -> Void) {
-        change(&settings)
-        settings = settings.clamped()
-        onChange(settings)
-        for load in loaders { load() }   // dependent labels (percentages, sizes) follow
+        store.update(from: .window, change)
     }
 
     // MARK: Building
@@ -305,8 +317,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                 guard let self, let button = sender as? NSButton else { return }
                 self.update { $0.displayIDs = Settings.displays($0.displayIDs, setting: display.id,
                                                                 on: button.state == .on, connected: ids) }
-                // The last checked display refuses to go: show that (after this action returns,
-                // the sender's target is about to be replaced).
+                // The last checked display refuses to go (no change, so no observer call): show that.
                 DispatchQueue.main.async { self.rebuildDisplays() }
             }
             displayTargets.append(t)
