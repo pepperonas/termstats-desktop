@@ -24,19 +24,22 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("CoreFoundation"),
                 .linkedFramework("CoreText"),
-                .linkedFramework("AppKit")
+                .linkedFramework("AppKit"),
+                .linkedFramework("AVFAudio"),
+                .linkedFramework("CoreAudio")
             ]
         ),
         .executableTarget(
             name: "TermstatsDesktop",
             dependencies: ["DesktopCore"],
             path: "Sources/TermstatsDesktop",
-            exclude: ["Resources/Info.plist"],   // bundled by the app build script, not a SwiftPM resource
+            exclude: ["Resources/Info.plist", "Resources/de.lproj"],   // bundled by the app build script, not SwiftPM resources
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("IOSurface"),
                 .linkedFramework("IOKit"),
-                .linkedFramework("QuartzCore")
+                .linkedFramework("QuartzCore"),
+                .linkedFramework("AVFoundation")
             ]
         ),
         .executableTarget(name: "Probe", dependencies: ["DesktopCore"], path: "Sources/Probe"),

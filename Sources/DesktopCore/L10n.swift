@@ -13,7 +13,7 @@ public enum L10n {
         // Views tab
         case sectionDashboard, sectionAudio, sectionHeaderFooter
         case viewCPU, viewMemory, viewNetwork, viewDisk, viewCharts, viewProcesses
-        case viewEqualizer, viewBPM, viewLevel, audioCoreMissing
+        case viewEqualizer, viewBPM, viewLevel, audioMicrophoneNote
         case showHeader, showClock, showVersion, showBrand
         // Appearance tab
         case theme, compact, noBorder, fontSize, fontSizeAuto, backgroundOpacity, contentOpacity
@@ -52,7 +52,8 @@ public enum L10n {
         .viewEqualizer: ("Equalizer", "Equalizer"),
         .viewBPM: ("Tempo (BPM)", "Tempo (BPM)"),
         .viewLevel: ("Level (dB)", "Pegel (dB)"),
-        .audioCoreMissing: ("available with the audio core", "kommt mit dem Audio-Kern"),
+        .audioMicrophoneNote: ("Uses the microphone. The orange indicator in the menu bar stays on while an audio view is active.",
+                               "Nutzt das Mikrofon. Der orangefarbene Punkt in der Menüleiste leuchtet, solange eine Audio-Ansicht aktiv ist."),
         .showHeader: ("Header line", "Kopfzeile"),
         .showClock: ("Clock", "Uhrzeit"),
         .showVersion: ("Version", "Version"),

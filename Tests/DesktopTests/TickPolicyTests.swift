@@ -76,21 +76,21 @@ enum TickPolicyTests {
                 try assertEqual(plan { $0.sessionActive = false; $0.screenLocked = true }.reason, "session inactive")
                 try assertEqual(plan { $0.screenLocked = true; $0.onBattery = true; $0.settings.pauseOnBattery = true }.reason, "locked")
             }
-            t.runTest(name: "flipping equalizer: frame 2.0 -> 1/30 s, microphone on") {
+            t.runTest(name: "flipping equalizer: frame 2.0 -> 1/20 s (default fps), microphone on") {
                 let before = plan()
                 let after = plan { $0.settings.equalizer = true }
                 try assertEqual(before.framePeriod, 2.0)
                 try assertFalse(before.microphone)
-                try assertEqual(after.framePeriod, 1.0 / 30)
+                try assertEqual(after.framePeriod, 1.0 / 20)
                 try assertTrue(after.microphone)
             }
             t.runTest(name: "audio view: sampleEvery = round(interval * fps)") {
-                try assertEqual(plan { $0.settings.equalizer = true }.sampleEvery, 60)
+                try assertEqual(plan { $0.settings.equalizer = true }.sampleEvery, 40)
                 try assertEqual(plan { $0.settings.bpm = true; $0.settings.audioFPS = 25; $0.settings.interval = 0.5 }.sampleEvery, 13)
             }
             t.runTest(name: "each audio view (bpm, level) turns the audio cadence and the microphone on") {
                 for p in [plan { $0.settings.bpm = true }, plan { $0.settings.level = true }] {
-                    try assertEqual(p.framePeriod, 1.0 / 30)
+                    try assertEqual(p.framePeriod, 1.0 / 20)
                     try assertTrue(p.microphone)
                 }
             }
@@ -104,7 +104,7 @@ enum TickPolicyTests {
                 try assertEqual(p.sampleEvery, 1)
             }
             t.runTest(name: "low power with an audio view: fps halved, sampling at the doubled interval") {
-                let p = plan { $0.lowPower = true; $0.settings.equalizer = true }
+                let p = plan { $0.lowPower = true; $0.settings.equalizer = true; $0.settings.audioFPS = 30 }
                 try assertEqual(p.framePeriod, 1.0 / 15)
                 try assertEqual(p.sampleEvery, 60)   // 4 s * 15 fps
             }
@@ -127,7 +127,7 @@ enum TickPolicyTests {
                 try assertTrue(abs(p.samplePeriod - 2.0) < 1e-9, "\(p.samplePeriod)")
             }
             t.runTest(name: "the log line names every field") {
-                let p = plan { $0.settings.equalizer = true }
+                let p = plan { $0.settings.equalizer = true; $0.settings.audioFPS = 30 }
                 try assertEqual(p.logLine, "plan: running=true frame=0.033 sampleEvery=60 mic=true reason=ok")
                 try assertEqual(plan { $0.screenLocked = true }.logLine,
                                 "plan: running=false frame=2.000 sampleEvery=1 mic=false reason=locked")

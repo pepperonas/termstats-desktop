@@ -246,15 +246,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     // MARK: Tabs
 
     private func viewsTab() -> NSView {
-        let audioNote = note(L10n.text(.audioCoreMissing))
         return column([
             heading(.sectionDashboard),
             checkbox(.viewCPU, \.cpu), checkbox(.viewMemory, \.memory), checkbox(.viewNetwork, \.network),
             checkbox(.viewDisk, \.disk), checkbox(.viewCharts, \.charts), checkbox(.viewProcesses, \.processes),
             heading(.sectionAudio),
-            // The linked core does not draw the audio views yet: stored, shown, not switchable.
-            checkbox(.viewEqualizer, \.equalizer, enabled: false), checkbox(.viewBPM, \.bpm, enabled: false),
-            checkbox(.viewLevel, \.level, enabled: false), audioNote,
+            checkbox(.viewEqualizer, \.equalizer), checkbox(.viewBPM, \.bpm), checkbox(.viewLevel, \.level),
+            note(L10n.text(.audioMicrophoneNote)),
             heading(.sectionHeaderFooter),
             checkbox(.showHeader, \.showHeader), checkbox(.showClock, \.showClock),
             checkbox(.showVersion, \.showVersion), checkbox(.showBrand, \.showBrand)
@@ -329,25 +327,31 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private func performanceTab() -> NSView {
         let interval = popup(Self.intervals, title: { "\(Self.trim($0)) s" }, get: { $0.interval }, set: { $0.interval = $1 })
-        let (fps, fpsValue) = slider(10...60, continuous: false, enabled: false, get: { Double($0.audioFPS) },
+        let (fps, fpsValue) = slider(10...60, continuous: false, get: { Double($0.audioFPS) },
                                      set: { $0.audioFPS = Int($1.rounded()) }, format: { "\(Int($0))" })
         return column([
             row(.interval, interval),
             checkbox(.paused, \.paused),
             checkbox(.pauseOnBattery, \.pauseOnBattery),
             checkbox(.pauseWhenHidden, \.pauseWhenHidden),
-            row(.audioFPS, fps, fpsValue),
-            note(L10n.text(.audioCoreMissing))
+            row(.audioFPS, fps, fpsValue)
         ])
     }
 
+    /// The input device: "System default" first, then every input connected when the window was
+    /// built; a stored device that is not connected is listed by its uid.
     private func audioTab() -> NSView {
-        let device = NSPopUpButton(frame: .zero, pullsDown: false)
-        device.addItem(withTitle: L10n.text(.inputDeviceDefault))
-        device.isEnabled = false
+        var names: [String: String] = [:]
+        func values() -> [String?] {
+            let inputs = AudioDevices.inputs()
+            for d in inputs { names[d.uid] = d.name }
+            return [nil] + inputs.map { Optional($0.uid) }
+        }
+        let device = popup(values(), title: { uid in uid.map { names[$0] ?? $0 } ?? L10n.text(.inputDeviceDefault) },
+                           get: { $0.inputDeviceUID }, set: { $0.inputDeviceUID = $1 })
         return column([
             row(.inputDevice, device),
-            note(L10n.text(.audioCoreMissing))
+            note(L10n.text(.audioMicrophoneNote))
         ])
     }
 

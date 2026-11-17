@@ -48,12 +48,12 @@ final class Ticker {
     var plan: TickPolicy.Plan? { machine.plan }
     var state: TickMachine.State { machine.state }
 
-    /// `draw(now, force)` returns the cells written.
-    init(sample: @escaping (Double) -> Void, draw: @escaping (Double, Bool) -> Int, now: @escaping () -> Double) {
+    /// `draw(now, force, regions)` returns the cells written.
+    init(sample: @escaping (Double) -> Void, draw: @escaping (Double, Bool, Regions) -> Int, now: @escaping () -> Double) {
         machine = TickMachine(
             scheduler: scheduler,
             sample: { [unowned self] in self.timed { sample(now()) } },
-            draw: { [unowned self] force in self.timed { draw(now(), force) } },
+            draw: { [unowned self] force, regions in self.timed { draw(now(), force, regions) } },
             note: { Self.note($0) })
     }
 

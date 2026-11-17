@@ -35,7 +35,7 @@ enum SettingsTests {
                 try assertEqual(s.maxColumns, 200)
                 try assertEqual(s.maxRows, 60)
                 try assertEqual(s.interval, 2.0)
-                try assertEqual(s.audioFPS, 30)
+                try assertEqual(s.audioFPS, 20)
                 try assertEqual(s.displayIDs, [])
                 try assertTrue(s.inputDeviceUID == nil)
             }
@@ -240,8 +240,10 @@ enum SettingsTests {
                 try assertEqual(L10n.language(for: []), .en)
             }
             t.runTest(name: "the audio note is the agreed wording") {
-                try assertEqual(L10n.text(.audioCoreMissing, .en), "available with the audio core")
-                try assertEqual(L10n.text(.audioCoreMissing, .de), "kommt mit dem Audio-Kern")
+                try assertEqual(L10n.text(.audioMicrophoneNote, .en),
+                                "Uses the microphone. The orange indicator in the menu bar stays on while an audio view is active.")
+                try assertEqual(L10n.text(.audioMicrophoneNote, .de),
+                                "Nutzt das Mikrofon. Der orangefarbene Punkt in der Menüleiste leuchtet, solange eine Audio-Ansicht aktiv ist.")
             }
         }
     }

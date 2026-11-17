@@ -10,16 +10,16 @@ desktop background. The dashboard is sampled and rendered into a cell grid by th
 Swift 6 language mode, macOS 14+, arm64). Private repo `pepperonas/termstats-desktop`.
 Design and plan: `docs/superpowers/{specs,plans}/`. `.superpowers/` holds per-task working notes and is not committed.
 
-Status (Task 7 of 9): the dashboard runs on the desktop of every (chosen) display, configurable
+Status (Task 8 of 9): the dashboard runs on the desktop of every (chosen) display, configurable
 through a menu-bar item and a settings window; changes apply live; a tick policy pauses it on
-display sleep, lock, session switch, battery (opt-in) and invisible windows. Bare binary still;
-bundling and audio follow.
+display sleep, lock, session switch, battery (opt-in) and invisible windows. The microphone
+screens (equalizer, level, tempo) run from the audio core (ABI 2). Bare binary still; bundling follows.
 
 ## Layout
 
 ```
 core/                      Rust wrapper crate termstats-desktop-core (staticlib):
-  Cargo.toml               termstats-native pinned by rev; profile panic=unwind, lto, strip=debuginfo
+  Cargo.toml               termstats-native pinned by tag v0.12.0; profile panic=unwind, lto, strip=debuginfo
   Cargo.lock               COMMITTED - the pin is only real with it
   src/lib.rs               pub use termstats_native::ffi::*;
 Scripts/build_core.sh      builds core/target/release/libtermstats_desktop_core.a
@@ -32,13 +32,17 @@ Sources/DesktopCore/       CoreBridge.swift: CoreOptions, GridCell, GridFrame, C
                            SystemState (display/session/lock with re-reads), PresentBook (two-surface bookkeeping)
                            GridMetrics (font size -> whole-pixel cell, fit), GlyphAtlas (alpha masks),
                            Blitter (GridFrame -> BGRA premultiplied pixels, changed cells only)
+                           Audio.swift: Downmix, AudioFeed (the audio thread's handle, HOLDS the bridge),
+                           BeatSignal (debug/test signal), MicrophoneDecision (pure permission logic);
+                           AudioDevices (CoreAudio input list, uid -> device, default input)
 Sources/TermstatsDesktop/  the app: main, AppDelegate (gathers conditions, evaluates the policy, applies settings),
                            Ticker (thin shell: main-queue scheduler, clock, CPU time, log), PowerState
-                           (system notifications -> conditions, debug overrides),
+                           (system notifications -> conditions, debug overrides), Microphone (AVAudioEngine
+                           tap or the debug signal -> AudioFeed; permission; device; stop() synchronous),
                            WallpaperController (windows, apply), SurfaceLayer (two IOSurfaces + one
                            Blitter each), StatusItemController (menu), SettingsWindowController
-                           (five tabs, plain AppKit); Resources/Info.plist
-                           is excluded from the target (used by the bundling task)
+                           (five tabs, plain AppKit); Resources/Info.plist (+ de.lproj/InfoPlist.strings,
+                           NSMicrophoneUsageDescription EN/DE) is excluded from the target (used by the bundling task)
 Sources/Probe/             prints one frame as plain text: swift run Probe [WxH] [theme]
 Scripts/setting.sh         merges a JSON fragment into the stored settings + posts the reload notification
 Tests/DesktopTests/        homemade runner (main.swift + TestFramework.swift), one *Tests.run() per suite
@@ -60,23 +64,31 @@ the test go red, restore) - a test never seen failing is no guarantee.
 
 ## The core pin
 
-- `core/Cargo.toml`: `termstats-native = { git = "https://github.com/pepperonas/termstats", rev = "e0eb2d3…" }`
-  (branch `desktop-core` in termstats). `build_core.sh` builds with `--locked`.
+- `core/Cargo.toml`: `termstats-native = { git = "https://github.com/pepperonas/termstats", tag = "v0.12.0" }`
+  (tag commit 7bc1053, `TS_ABI` 2: audio views, `ts_draw` regions, `ts_feed_audio`, `ts_audio_state`).
+  `build_core.sh` builds with `--locked`.
 - `TERMSTATS_LOCAL=1` builds against a local checkout via `--config patch…path=…` and without
   `--locked`; `TERMSTATS_LOCAL_PATH` names its `native/` dir (default `../termstats/native`,
   relative to the repo root). ⚠️ A patched build rewrites `core/Cargo.lock` without the git
   source - the script restores the committed lockfile on exit; never commit a lockfile from a
   local build.
-- Moving the pin: change `rev`, `cargo update -p termstats-native --manifest-path core/Cargo.toml`,
+- Moving the pin: change `tag`/`rev`, `cargo update -p termstats-native --manifest-path core/Cargo.toml`,
   copy the header again verbatim, run the tests (one compares `ts_abi_version()` with `TS_ABI`).
 - The static archive carries no link dependencies: DesktopCore links IOKit and CoreFoundation
-  explicitly. Check the exported symbols with `nm -g core/target/release/libtermstats_desktop_core.a | grep ' T _ts_'` (nine).
+  explicitly. Check the exported symbols with `nm -g core/target/release/libtermstats_desktop_core.a | grep ' T _ts_'` (eleven;
+  Apple's nm prints "Unknown attribute kind" errors for Rust's compiler_builtins objects - harmless).
 
 ## Bridge rules
 
 - `GridFrame.cells` points into the core and is valid only until the next call on the same
   `CoreBridge` (or its release): copy, never keep.
-- A `CoreBridge` is not thread-safe: one thread at a time.
+- A `CoreBridge` is not thread-safe: one thread at a time - except `feed`, which any thread may
+  call while another draws (the core copies into a guarded 2 s ring). ⚠️ No feed may run or follow
+  `ts_free`: the audio thread only ever gets an `AudioFeed`, which holds the bridge strongly; the
+  bridge is freed only after the last feed is released (see "Microphone").
+- `draw(..., regions:)`: `.dashboard`, `.audio`, `.all`; a region not asked for keeps its cells, a
+  new size or options draw both. `setAudioState(.noPermission / .noDevice)`: the audio panels show
+  the core's own explanation and `---`, the dashboard draws on.
 - Theme names must fit 31 UTF-8 bytes; longer or unknown names give `nil` / `false`, never a truncation.
 - The first `sample` only primes counters; charts need two more samples after it.
 
@@ -149,8 +161,10 @@ the test go red, restore) - a test never seen failing is no guarantee.
 - Outside changes: the DISTRIBUTED notification `io.celox.termstats-desktop.reload` makes the app
   re-read the blob (and refresh an open settings window). `Scripts/setting.sh '{"theme":"nord"}'`
   merges a fragment and posts it (JXA `NSDistributedNotificationCenter`); `--show`, `--reset`.
-- Not wired yet, shown disabled with a note: the audio views, audio fps and input device ("available
-  with the audio core"). Pause on battery is live since Task 7.
+- The audio views, audio fps and input device are live since Task 8 (note under the switches:
+  "Uses the microphone. The orange indicator..."). Input device popup: "System default" + the inputs
+  connected when the window was built (`AudioDevices.inputs()`); a stored uid that is not connected
+  is listed by its uid and the microphone falls back to the default input (logged).
 - Launch at Login uses `SMAppService.mainApp`; as a bare binary the item is disabled with
   "(needs the installed app)" and `register()` is never called.
 - `L10n`: EN/DE table, German when the first preferred language starts with "de"
@@ -175,7 +189,9 @@ the `reason`:
 Cadence (settings clamped first): no audio view -> frame = interval, sampleEvery 1; any audio
 view (equalizer/bpm/level) -> frame = 1/audioFPS, sampleEvery = round(interval * fps) (>= 5
 through the clamps); low power -> interval x2, fps / 2 but never below 10. `microphone =
-running && audio view` - computed and logged; nothing opens a microphone yet (ABI 1).
+running && audio view` opens/closes `Microphone` after every evaluation. A frame that samples
+draws `.all`; a frame between samples draws only `.audio` (`TickMachine.regions(sampling:)`) - the
+dashboard's numbers did not change, its cells stay. Resume's forced frame and redraws draw `.all`.
 
 The "not visible" rule (fix round 1, after review): a wrong "not visible" report used to stop the
 wallpaper for good. Now (a) it applies only after `.visible` was observed at least once since the
@@ -238,6 +254,29 @@ with the screen locked and asleep: `not visible`. ⚠️ Open: whether a normall
   = 0.32 %, 199x58 @12 pt 0.11 s / 60 s = 0.18 %; equalizer cadence (30 fps, ABI 1 draws only,
   mostly unchanged frames) 0.28 s / 30 s = 0.93 % of a core.
 
+## Microphone (Task 8)
+
+- `Microphone` (app): `set(wanted:deviceUID:)` after every plan; idempotent - already in the wanted
+  state = nothing, so a failure is not retried in a loop (retried on: views toggled, device changed,
+  the permission answer, `AVAudioEngineConfigurationChange`). Real path: `AVAudioEngine.inputNode`
+  (device via `kAudioOutputUnitProperty_CurrentDevice` when one is chosen), format with 0 channels or
+  0 Hz -> `.noDevice`, tap 1024 frames -> `AudioFeed.push` -> `Downmix.mono` (mean of channels, scratch
+  only grows) -> `bridge.feed`.
+- Permission: `MicrophoneDecision.decide(permission, hasDevice, hasUsageString, alreadyAsked)` (pure,
+  tested). No usage string -> `.noPermission` and NOTHING audio is touched (not even the TCC status);
+  logged `microphone: no usage description (not running from the app bundle)` - this is the bare
+  binary's normal case, the real path only runs from the app bundle. denied/restricted -> `.noPermission`;
+  notDetermined -> `requestAccess` ONCE per run, then decide again (a still undetermined answer is
+  `.noPermission`, never a second prompt); authorized without device -> `.noDevice`.
+- ⚠️ Threading rule (the core's: no `ts_feed_audio` during/after `ts_free`): the tap closure captures
+  only the `AudioFeed`; the feed holds the bridge. `stop()` is synchronous: remove tap + `engine.stop()`
+  (or cancel the debug timer + `queue.sync {}`), THEN `feed.close()` (no push after it returns - same
+  lock), then drop the feed. Pinned: "the feed keeps the bridge alive" (weak ref stays non-nil until
+  the feed is released), "a closed feed feeds nothing", cross-thread feeding while drawing.
+- Not verified with a real microphone yet (bare binary has no usage description; no sound may be
+  played at night): engine start, device selection, the permission prompt, configuration change.
+  The audio path from `AudioFeed` on is verified with the debug signal (tempo 127 at 126 BPM).
+
 ## Debug environment
 
 - `TSD_LOG=1` - log lines also to stderr (always to the unified log, subsystem `io.celox.termstats-desktop`).
@@ -251,6 +290,11 @@ with the screen locked and asleep: `not visible`. ⚠️ Open: whether a normall
   or asleep, when `screencapture -l` fails with "could not create image from window".
   ⚠️ `cacheDisplay(in:to:)` was tried first and drops all label text and check marks.
 - `TSD_VERIFY=1` - see Renderer.
+- `TSD_FAKE_AUDIO=<bpm>` (only with `TSD_LOG=1`): no microphone, no permission; a deterministic
+  `BeatSignal` (decaying 55 Hz burst per beat + quiet noise, 48 kHz stereo, 1024-frame buffers on a
+  background queue at real-time pace) goes through the SAME `AudioFeed` (downmix + `bridge.feed`)
+  the tap uses. With `TSD_LOG=1` the app logs once a second `audio: fed=<frames> rate=<hz>`
+  (48128 = 47 blocks per second at 48 kHz). Never play sound to test this.
 
 ## Verify on screen (no synthetic input, never move the user's windows)
 
@@ -271,6 +315,24 @@ Settings tests: back up the domain (`defaults export io.celox.termstats-desktop 
 (sample + draw + two presents), ~970 cells written per display per tick (charts scroll).
 Grid 149x44 at 16 pt on both (Retina 20x38 px cells, external 10x19). Load average ~35-45 meanwhile.
 Debug build with TSD_VERIFY=1 costs ~1 s per tick - never measure that one.
+
+## Measured cost with the microphone views (Task 8, 2026-11-17)
+
+Release build, both displays, grid 149x44 @16 pt, debug signal `TSD_FAKE_AUDIO=126` (the real tap
+is not measured: no usage description in the bare binary), `ps -o cputime=` delta from 30 s to
+330 s after launch, load average 12-56 meanwhile (per-tick cost swung 0.43-0.82 ms with it):
+
+| views | fps | CPU over 300 s | share of a core |
+|---|---|---|---|
+| all dashboard + equalizer + level + tempo | 30 | 6.88 s | 2.29 % |
+| equalizer only (no dashboard views) | 30 | 9.12 s / 11.23 s (two runs) | 3.04 % / 3.74 % |
+| all dashboard + equalizer + level + tempo | 20 | 7.58 s | 2.53 % |
+| equalizer only | 20 | 7.07 s | 2.36 % |
+
+The equalizer alone fills the whole grid with bars that move every frame, so it was the one above
+3 %: **the default `audioFPS` is 20 since Task 8** (the slider still allows 10-60). `footprint`:
+phys_footprint 63-67 MB in every run (peak up to 111 MB once). The `maxrss` the exit line prints
+(120-230 MB) is not the footprint - do not compare it with the 60 MB of Task 4.
 
 ## Spike findings (spike/FINDINGS.md)
 

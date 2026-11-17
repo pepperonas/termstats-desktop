@@ -14,7 +14,7 @@ crate-type = ["staticlib"]
 [dependencies]
 # The core is pinned to one commit; Scripts/build_core.sh can patch it to a local checkout
 # (TERMSTATS_LOCAL=1, TERMSTATS_LOCAL_PATH).
-termstats-native = { git = "https://github.com/pepperonas/termstats", rev = "e0eb2d3cef9fb4f718b5c101c3377585e35be5ad" }
+termstats-native = { git = "https://github.com/pepperonas/termstats", tag = "v0.12.0" }
 
 [profile.release]
 # unwind, not abort: the core's catch_unwind turns a panic into -1/NULL instead of a crash.

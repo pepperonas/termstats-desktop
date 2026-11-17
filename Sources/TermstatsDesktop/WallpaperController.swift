@@ -232,10 +232,11 @@ final class WallpaperController {
 
     /// Draws the dashboard once and presents it on every CURRENT display (a rebuild drops the
     /// windows of removed screens first, so their surfaces are never written again). `force`
-    /// redraws every cell (after a pause). Returns the cells written.
+    /// redraws every cell (after a pause); `regions` = what the core draws anew (frames between
+    /// samples: only the audio). Returns the cells written.
     @discardableResult
-    func draw(now: Double, force: Bool = false) -> Int {
-        guard cols > 0, rows > 0, let frame = bridge.draw(width: cols, height: rows, now: now) else { return 0 }
+    func draw(now: Double, force: Bool = false, regions: Regions = .all) -> Int {
+        guard cols > 0, rows > 0, let frame = bridge.draw(width: cols, height: rows, now: now, regions: regions) else { return 0 }
         // Margins follow the theme AND the opacity (both can change without a rebuild).
         if marginLook.map({ $0 != (frame.themeBG, bgAlpha) }) ?? true {
             marginLook = (frame.themeBG, bgAlpha)

@@ -24,5 +24,7 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>termstats Desktop shows level, tempo and spectrum of the sound around your Mac. Audio is analysed on this Mac and never stored or sent.</string>
 </dict>
 </plist>

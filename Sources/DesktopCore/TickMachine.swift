@@ -33,15 +33,17 @@ public final class TickMachine {
 
     private let scheduler: TickScheduler
     private let sample: @MainActor () -> Void
-    private let draw: @MainActor (Bool) -> Int
+    private let draw: @MainActor (Bool, Regions) -> Int
     private let note: @MainActor (String) -> Void
     private var timer: TickTimer?
     private var resume: TickTimer?
     private var frame = 0
 
-    /// `draw(force)` returns the cells written; `note` receives the log lines.
+    /// `draw(force, regions)` returns the cells written; `note` receives the log lines.
+    /// A frame that samples draws everything; a frame between samples (the audio cadence) draws
+    /// only the audio region - the dashboard's numbers did not change, its cells stay.
     public init(scheduler: TickScheduler, sample: @escaping @MainActor () -> Void,
-                draw: @escaping @MainActor (Bool) -> Int, note: @escaping @MainActor (String) -> Void) {
+                draw: @escaping @MainActor (Bool, Regions) -> Int, note: @escaping @MainActor (String) -> Void) {
         self.scheduler = scheduler
         self.sample = sample
         self.draw = draw
@@ -100,11 +102,16 @@ public final class TickMachine {
         resume = nil
     }
 
+    /// What a frame draws: everything when it sampled, else only the audio region.
+    public static func regions(sampling: Bool) -> Regions {
+        sampling ? .all : .audio
+    }
+
     /// Sample (when due) and draw. Also used once by the launch path.
     @discardableResult
     public func tick(sampling: Bool, force: Bool) -> Int {
         if sampling { sample(); samples += 1 }
-        let cells = draw(force)
+        let cells = draw(force, Self.regions(sampling: sampling))
         cellsWritten += cells
         ticks += 1
         return cells

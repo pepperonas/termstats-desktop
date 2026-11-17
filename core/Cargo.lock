@@ -17,8 +17,8 @@ dependencies = [
 
 [[package]]
 name = "termstats-native"
-version = "0.11.0"
-source = "git+https://github.com/pepperonas/termstats?rev=e0eb2d3cef9fb4f718b5c101c3377585e35be5ad#e0eb2d3cef9fb4f718b5c101c3377585e35be5ad"
+version = "0.12.0"
+source = "git+https://github.com/pepperonas/termstats?tag=v0.12.0#7bc1053939b1f3538165c696548490519b798ba2"
 dependencies = [
  "libc",
 ]

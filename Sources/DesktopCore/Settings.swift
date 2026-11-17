@@ -89,7 +89,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var maxRows = 60
     // Performance
     public var interval = 2.0
-    public var audioFPS = 30
+    /// 20, not 30: measured 3.0-3.7 % of a core with the equalizer alone at 30 fps (Task 8).
+    public var audioFPS = 20
     public var pauseOnBattery = false
     /// Pause while macOS reports every wallpaper window covered (after a grace period).
     public var pauseWhenHidden = true

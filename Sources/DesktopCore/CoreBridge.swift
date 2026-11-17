@@ -11,8 +11,7 @@ public struct CoreOptions: Equatable, Sendable {
         public static let disk: UInt32 = 8
         public static let charts: UInt32 = 16
         public static let processes: UInt32 = 32
-        /// The audio views. ⚠️ The linked core (ABI 1) does not draw them yet and ignores
-        /// their bits; they arrive with the audio core.
+        /// The microphone views (ABI 2): fed through `CoreBridge.feed`, analysed inside `draw`.
         public static let equalizer: UInt32 = 64
         public static let bpm: UInt32 = 128
         public static let level: UInt32 = 256
@@ -29,6 +28,7 @@ public struct CoreOptions: Equatable, Sendable {
     }
 
     public static let dashboardViews: UInt32 = 63
+    public static let audioViews: UInt32 = 448
     public static let allChrome: UInt32 = 63
 
     public var views: UInt32
@@ -130,8 +130,29 @@ public struct GridFrame {
     }
 }
 
+/// Which parts of a frame `CoreBridge.draw` draws anew (the header's TS_REGION_*). A part not
+/// asked for keeps its cells from the previous draw; a new size or new options draw both anyway.
+public struct Regions: OptionSet, Equatable, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let dashboard = Regions(rawValue: 1)
+    public static let audio = Regions(rawValue: 2)
+    public static let all: Regions = [.dashboard, .audio]
+}
+
+/// What the audio panels say when they cannot listen (the header's TS_AUDIO_*): the core draws
+/// the explanation itself.
+public enum AudioState: Int32, Sendable {
+    case running = 0
+    case noPermission = 1
+    case noDevice = 2
+}
+
 /// The termstats core: samples the machine and draws the dashboard into a cell grid.
-/// Not thread-safe - use one bridge from one thread at a time.
+/// Not thread-safe - use one bridge from one thread at a time, with ONE exception: `feed` may
+/// be called from any thread (the audio thread) while another one draws. ⚠️ No feed may run
+/// or follow once the bridge is released (`ts_free`): hand the audio thread an `AudioFeed`,
+/// which holds the bridge, so the bridge cannot be freed while a tap can still call it.
 public final class CoreBridge {
     private let core: OpaquePointer
 
@@ -157,18 +178,33 @@ public final class CoreBridge {
         _ = ts_sample(core, now)
     }
 
-    /// Draws the dashboard into a grid of `width` x `height` cells (clamped by the core to
-    /// 40...1000 x 8...500; the frame carries the sizes used). See `GridFrame` for how long it lives.
-    public func draw(width: Int, height: Int, now: Double) -> GridFrame? {
+    /// Draws `regions` of the frame into a grid of `width` x `height` cells (clamped by the core
+    /// to 40...1000 x 8...500; the frame carries the sizes used) and analyses the audio fed
+    /// since the last draw. See `GridFrame` for how long it lives.
+    public func draw(width: Int, height: Int, now: Double, regions: Regions = .all) -> GridFrame? {
         let w = UInt32(clamping: max(width, 0))
         let h = UInt32(clamping: max(height, 0))
         var out = TsFrame()
-        guard ts_draw(core, w, h, now, &out) == 0, let cells = out.cells else { return nil }
+        guard ts_draw(core, w, h, now, regions.rawValue, &out) == 0, let cells = out.cells else { return nil }
         let dirty = out.dirty_len == 0 || out.dirty_rows == nil
             ? [] : UnsafeBufferPointer(start: out.dirty_rows, count: Int(out.dirty_len)).map(Int.init)
         return GridFrame(width: Int(out.w), height: Int(out.h),
                          cells: UnsafeBufferPointer(start: cells, count: Int(out.w) * Int(out.h)),
                          dirtyRows: dirty, themeBG: out.theme_bg, themeText: out.theme_text)
+    }
+
+    /// Mono samples in -1...1 at `sampleRate` (4000...768000 Hz). ANY thread, also while another
+    /// thread draws: the core only copies them into a guarded ring of two seconds. Returns false
+    /// when refused (rate out of range).
+    @discardableResult
+    public func feed(_ samples: UnsafePointer<Float>, count: Int, sampleRate: Double) -> Bool {
+        guard count > 0 else { return true }
+        return ts_feed_audio(core, samples, count, sampleRate) == 0
+    }
+
+    /// What the audio panels show: the analysis, or why there is none.
+    public func setAudioState(_ state: AudioState) {
+        _ = ts_audio_state(core, state.rawValue)
     }
 
     /// The ABI the linked core speaks (the header's TS_ABI must agree).

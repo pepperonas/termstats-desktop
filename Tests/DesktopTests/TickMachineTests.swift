@@ -34,7 +34,9 @@ final class MachineBench {
     var calls: [String] = []
     lazy var machine = TickMachine(scheduler: scheduler,
                                    sample: { [unowned self] in self.calls.append("sample") },
-                                   draw: { [unowned self] force in self.calls.append(force ? "draw!" : "draw"); return 1 },
+                                   draw: { [unowned self] force, regions in
+                                       self.calls.append((force ? "draw!" : "draw") + (regions == .audio ? "(audio)" : ""))
+                                       return 1 },
                                    note: { _ in })
 
     static func plan(running: Bool = true, frame: Double = 2, every: Int = 1) -> TickPolicy.Plan {
@@ -113,7 +115,23 @@ enum TickMachineTests {
                 let timer = b.scheduler.live[0]
                 for _ in 0..<6 { b.scheduler.run(timer) }
                 try assertEqual(b.calls.filter { $0 == "sample" }.count, 2)
-                try assertEqual(b.calls.filter { $0 == "draw" }.count, 6)
+                try assertEqual(b.calls.filter { $0.hasPrefix("draw") }.count, 6)
+            }
+            t.runTest(name: "frames between samples draw only the audio region, sampling frames all") {
+                let b = MachineBench()
+                b.machine.apply(MachineBench.plan(frame: 0.1, every: 3))
+                let timer = b.scheduler.live[0]
+                for _ in 0..<3 { b.scheduler.run(timer) }
+                try assertEqual(b.calls, ["draw(audio)", "draw(audio)", "sample", "draw"])
+                try assertEqual(TickMachine.regions(sampling: true), .all)
+                try assertEqual(TickMachine.regions(sampling: false), .audio)
+            }
+            t.runTest(name: "the forced resume frame draws everything") {
+                let b = MachineBench()
+                b.machine.apply(MachineBench.plan(running: false))
+                b.machine.apply(MachineBench.plan(frame: 0.1, every: 3))
+                b.scheduler.run(b.scheduler.live[0])
+                try assertEqual(b.calls, ["sample", "sample", "draw!"])
             }
             t.runTest(name: "a new reason with the same cadence re-arms nothing") {
                 let b = MachineBench()

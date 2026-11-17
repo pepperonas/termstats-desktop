@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: SettingsWindowController?
     private var ticker: Ticker?
     private var power: PowerState?
+    private var microphone: Microphone?
     /// Set after the launch frame: before it, no plan is applied.
     private var launched = false
     /// The "not visible" rule's clock and whether `.visible` was seen since the last rebuild.
@@ -52,9 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = WallpaperController(bridge: bridge, settings: settings)
         self.controller = controller
         let ticker = Ticker(sample: { bridge.sample(now: $0) },
-                            draw: { [weak controller] now, force in controller?.draw(now: now, force: force) ?? 0 },
+                            draw: { [weak controller] now, force, regions in
+                                controller?.draw(now: now, force: force, regions: regions) ?? 0 },
                             now: { Self.now() })
         self.ticker = ticker
+        microphone = Microphone(bridge: bridge)
         // A rebuild (screens changed): occlusion of the new windows is unknown again; re-read it.
         // The new windows get a frame at once unless nobody can see them (resume redraws in full).
         controller.onRebuild = { [weak self] in self?.rebuilt() }
@@ -160,7 +163,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let blocked = TickPolicy.blocked(conditions) != nil
         let invisibleFor = visibility.update(visible: visible, blocked: blocked, now: now)
         conditions.visibilityKnown = power.value("visibilityKnown", visibility.sawVisible)
-        ticker.apply(TickPolicy.plan(conditions, invisibleFor: invisibleFor))
+        let plan = TickPolicy.plan(conditions, invisibleFor: invisibleFor)
+        ticker.apply(plan)
+        // The microphone is open exactly while an audio view runs (paused, locked, asleep: closed).
+        microphone?.set(wanted: plan.microphone, deviceUID: settings.inputDeviceUID)
 
         graceCheck?.cancel()
         graceCheck = nil
@@ -198,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func finish() {
+        microphone?.stop()
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         let cpu = Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1e6
