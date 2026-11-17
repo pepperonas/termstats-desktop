@@ -109,7 +109,7 @@ with the formula; macOS rounds each surface up to whole pages, 20.1 and 5.0 MB a
 together **about 50 MB** - most of the app's 66 MB footprint, pinned whenever the display is on. Wired pages
 cannot be compressed or swapped, so the trade-off is: fewer page faults and less CPU for this app,
 about 50 MB taken out of the memory the system can reclaim for everything else. Settings >
-Performance > "Keep the drawing memory resident (less CPU, about 50 MB pinned)" (on by default)
+Performance > "Keep the drawing memory resident (less CPU, pins that memory)" (on by default)
 switches it off; the memory is then pageable again and, under memory pressure, the CPU figure
 above rises towards the 0.8 % of the earlier build.
 

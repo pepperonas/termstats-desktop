@@ -114,7 +114,7 @@ gemessenen Rechner: Retina 2980x1672 px -> 2 x 19,9 MB, externer Bildschirm 1490
 Bildschirm an ist. Fest belegter Speicher kann weder komprimiert noch ausgelagert werden; der
 Tausch lautet also: weniger Seitenfehler und weniger CPU für diese App, dafür rund 50 MB weniger
 Speicher, den das System für alles andere zurückholen kann. Einstellungen > Leistung >
-„Zeichenspeicher im RAM festhalten (weniger CPU, rund 50 MB fest belegt)“ (Vorgabe: an) schaltet
+„Zeichenspeicher im RAM festhalten (weniger CPU, belegt diesen Speicher fest)“ (Vorgabe: an) schaltet
 es ab; der Speicher ist dann wieder auslagerbar, und unter Speicherdruck steigt die CPU-Last
 Richtung der 0,8 % des früheren Builds.
 
