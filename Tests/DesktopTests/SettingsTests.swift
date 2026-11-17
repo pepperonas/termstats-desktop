@@ -39,6 +39,14 @@ enum SettingsTests {
                 try assertEqual(s.displayIDs, [])
                 try assertTrue(s.inputDeviceUID == nil)
             }
+            t.runTest(name: "keepMemoryResident: on by default, kept in a partial blob, read when stored, default on a wrong type") {
+                try assertTrue(Settings().keepMemoryResident)
+                try assertTrue(Settings.decode(Data(#"{"theme":"nord"}"#.utf8)).keepMemoryResident)
+                try assertFalse(Settings.decode(Data(#"{"keepMemoryResident":false}"#.utf8)).keepMemoryResident)
+                try assertTrue(Settings.decode(Data(#"{"keepMemoryResident":0}"#.utf8)).keepMemoryResident)
+                var s = Settings(); s.keepMemoryResident = false
+                try assertFalse(Settings.decode(try JSONEncoder().encode(s)).keepMemoryResident, "round trip")
+            }
             t.runTest(name: "pauseWhenHidden: on by default, kept in a partial blob, read when stored, default on a wrong type") {
                 try assertTrue(Settings().pauseWhenHidden)
                 try assertTrue(Settings.decode(Data(#"{"theme":"nord"}"#.utf8)).pauseWhenHidden)

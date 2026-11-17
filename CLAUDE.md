@@ -402,6 +402,12 @@ blitting per 2 s tick. Found, in this order:
    them; `WallpaperController.setWired(plan.running)` from `AppDelegate.evaluate`, new layers
    follow; the wiring keeps each IOSurface alive until it is unlocked. Measured: 618-918 -> ~25
    faults per present, @2x blit 3.2 ms -> 1.4 ms per present. Log line `surfaces wired|unwired`.
+   Cost: 2 surfaces x grid px x 4 B per display = here 2 x 20.1 MB + 2 x 5.0 MB (`allocationSize`)
+   ≈ 50 MB wired, not compressible or swappable. Setting `keepMemoryResident` (default true,
+   Performance tab) - `MemoryWiring.wanted(running:keepResident:)`; applying it wires/unwires at once
+   (checked live: `surfaces unwired` / `surfaces wired` on two reloads). A surface whose creation-time
+   lock fails is not wired (logged); a failed mlock logs the errno captured at that call
+   (`MemoryWiring.lastError`; the default ops return `errno`).
 2. **Blitter constant factors** (benchmark): a glyph cell was written twice (background fill, then
    the glyph) and every glyph pixel was blended with divisions. Now one pass per glyph cell through a
    256-entry colour table cached per (fg, background pixel, content alpha) (`maxTables` 512, then

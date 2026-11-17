@@ -19,6 +19,21 @@ enum MemoryWiringTests {
     static func run() {
         let t = TestRunner.shared
         t.suite("MemoryWiring") {
+            t.runTest(name: "wired only while running AND the setting keeps memory resident") {
+                try assertTrue(MemoryWiring.wanted(running: true, keepResident: true))
+                try assertFalse(MemoryWiring.wanted(running: true, keepResident: false), "setting off: no wiring request")
+                try assertFalse(MemoryWiring.wanted(running: false, keepResident: true))
+                try assertFalse(MemoryWiring.wanted(running: false, keepResident: false))
+            }
+            t.runTest(name: "a failed lock's error code is kept as it was at that call") {
+                let log = Log()
+                log.failLock = [0x2000]
+                let w = make(log)
+                w.add(p(0x1000), 64, owner: NSObject())
+                w.add(p(0x2000), 32, owner: NSObject())
+                w.set(wired: true)
+                try assertEqual(w.lastError, -1)
+            }
             t.runTest(name: "nothing is wired until asked") {
                 let log = Log()
                 let w = make(log)

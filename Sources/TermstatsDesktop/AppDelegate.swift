@@ -193,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conditions.visibilityKnown = power.value("visibilityKnown", visibility.sawVisible)
         let plan = TickPolicy.plan(conditions, invisibleFor: invisibleFor)
         ticker.apply(plan)
-        controller.setWired(plan.running)
+        controller.setWired(MemoryWiring.wanted(running: plan.running, keepResident: settings.keepMemoryResident))
         // The microphone is open exactly while an audio view runs (paused, locked, asleep: closed).
         microphone?.set(wanted: plan.microphone, deviceUID: settings.inputDeviceUID)
 

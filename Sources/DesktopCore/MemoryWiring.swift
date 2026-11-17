@@ -10,9 +10,17 @@ import Darwin
 /// hours of display sleep do not pin the memory.
 ///
 /// Each region keeps its `owner` (the IOSurface) alive until it is unwired, so a region is never
-/// unlocked after its memory went away. `lock`/`unlock` are `mlock`/`munlock` unless injected.
+/// unlocked after its memory went away. `lock`/`unlock` are `mlock`/`munlock` unless injected;
+/// an op returns 0 or an error code (the default ops capture `errno` at the call itself).
+///
+/// Cost: the wired memory is 2 surfaces x grid pixels x 4 bytes per display (Retina 2980x1672 ->
+/// 2 x 19.9 MB, a 1490x836 external -> 2 x 5 MB, together ~50 MB) taken out of what the system can
+/// compress or swap. The setting `keepMemoryResident` (default on) switches it off.
 public final class MemoryWiring {
     public typealias Op = (UnsafeRawPointer, Int) -> Int32
+
+    /// Wire only while the dashboard runs and the setting asks for it.
+    public static func wanted(running: Bool, keepResident: Bool) -> Bool { running && keepResident }
 
     private struct Region {
         let start: UnsafeRawPointer
@@ -25,8 +33,11 @@ public final class MemoryWiring {
     private let lock: Op
     private let unlock: Op
     public private(set) var isWired = false
+    /// The error code of the last failed lock (0 = none).
+    public private(set) var lastError: Int32 = 0
 
-    public init(lock: @escaping Op = { mlock($0, $1) }, unlock: @escaping Op = { munlock($0, $1) }) {
+    public init(lock: @escaping Op = { mlock($0, $1) == 0 ? 0 : errno },
+                unlock: @escaping Op = { munlock($0, $1) == 0 ? 0 : errno }) {
         self.lock = lock
         self.unlock = unlock
     }
@@ -41,7 +52,9 @@ public final class MemoryWiring {
         var region = Region(start: start, length: length, owner: owner)
         var ok = true
         if isWired {
-            region.locked = lock(start, length) == 0
+            let code = lock(start, length)
+            region.locked = code == 0
+            if code != 0 { lastError = code }
             ok = region.locked
         }
         regions.append(region)
@@ -57,8 +70,9 @@ public final class MemoryWiring {
         var failed = 0
         for i in regions.indices {
             if wired {
-                regions[i].locked = lock(regions[i].start, regions[i].length) == 0
-                if !regions[i].locked { failed += 1 }
+                let code = lock(regions[i].start, regions[i].length)
+                regions[i].locked = code == 0
+                if code != 0 { failed += 1; lastError = code }
             } else if regions[i].locked {
                 _ = unlock(regions[i].start, regions[i].length)
                 regions[i].locked = false

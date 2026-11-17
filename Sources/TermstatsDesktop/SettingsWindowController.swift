@@ -345,6 +345,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             checkbox(.paused, \.paused),
             checkbox(.pauseOnBattery, \.pauseOnBattery),
             checkbox(.pauseWhenHidden, \.pauseWhenHidden),
+            checkbox(.keepMemoryResident, \.keepMemoryResident),
             row(.audioFPS, fps, fpsValue)
         ])
     }

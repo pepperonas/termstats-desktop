@@ -233,12 +233,8 @@ final class WallpaperController {
         }
     }
 
-    /// Draws the dashboard once and presents it on every CURRENT display (a rebuild drops the
-    /// windows of removed screens first, so their surfaces are never written again). `force`
-    /// redraws every cell (after a pause); `regions` = what the core draws anew (frames between
-    /// samples: only the audio). Returns the cells written.
-    @discardableResult
-    /// Wired while the dashboard runs, unwired while it is stopped (display asleep, locked, paused).
+    /// Wired while the dashboard runs and `keepMemoryResident` is on, unwired otherwise
+    /// (display asleep, locked, paused, setting off). New layers follow the current state.
     func setWired(_ on: Bool) {
         guard on != wired else { return }
         wired = on
@@ -246,6 +242,11 @@ final class WallpaperController {
         Self.note("surfaces \(on ? "wired" : "unwired")")
     }
 
+    /// Draws the dashboard once and presents it on every CURRENT display (a rebuild drops the
+    /// windows of removed screens first, so their surfaces are never written again). `force`
+    /// redraws every cell (after a pause); `regions` = what the core draws anew (frames between
+    /// samples: only the audio). Returns the cells written.
+    @discardableResult
     func draw(now: Double, force: Bool = false, regions: Regions = .all) -> Int {
         guard cols > 0, rows > 0, let frame = bridge.draw(width: cols, height: rows, now: now, regions: regions) else { return 0 }
         // Margins follow the theme AND the opacity (both can change without a rebuild).

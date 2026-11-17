@@ -58,9 +58,13 @@ final class SurfaceLayer {
             if let srgb {
                 IOSurfaceSetValue(unsafeBitCast(surface, to: IOSurfaceRef.self), kIOSurfaceColorSpace, srgb)
             }
-            surface.lock(options: [], seed: nil)
-            wiring.add(UnsafeRawPointer(surface.baseAddress), surface.allocationSize, owner: surface)
-            surface.unlock(options: [], seed: nil)
+            // The base address is only known valid under a lock: no lock, no wiring for this one.
+            if surface.lock(options: [], seed: nil) == KERN_SUCCESS {
+                wiring.add(UnsafeRawPointer(surface.baseAddress), surface.allocationSize, owner: surface)
+                surface.unlock(options: [], seed: nil)
+            } else {
+                WallpaperController.note("IOSurface lock failed at creation: this surface is not wired")
+            }
             surfaces.append(surface)
             blitters.append(Blitter(metrics: metrics, cols: cols, rows: rows))
         }
@@ -139,7 +143,8 @@ final class SurfaceLayer {
         let failed = wiring.set(wired: wired)
         if failed > 0 && !Self.wiringFailureNoted {
             Self.wiringFailureNoted = true
-            WallpaperController.note("could not wire \(failed) surface(s) (errno \(errno)): writes may page-fault")
+            let code = wiring.lastError   // captured at the failing mlock
+            WallpaperController.note("could not wire \(failed) surface(s) (errno \(code): \(String(cString: strerror(code)))): writes may page-fault")
         }
     }
 

@@ -65,7 +65,8 @@ Five tabs, in English or German (following the system language):
 - **Placement**: position (nine anchors), distance from the edge, maximum columns and rows,
   which displays.
 - **Performance**: update interval (0.5-60 s), audio frame rate (10-60, default 20), pause,
-  pause on battery, pause while the desktop is covered.
+  pause on battery, pause while the desktop is covered, keep the drawing memory resident
+  (see "Resource use").
 - **Audio**: input device (system default or a specific microphone).
 
 The settings are one JSON blob in the defaults domain `io.celox.termstats-desktop`. They can be
@@ -98,8 +99,18 @@ release build, grid 149x44 at 16 pt, all dashboard views, 2 s interval, `ps -o c
 What it costs: about half is the termstats core reading the machine (mostly the process list,
 once per sample), a quarter writing the changed pixels. An earlier build used 0.8 % at the same
 settings: on a Mac under memory pressure, the picture's memory was paged out between updates and
-every write faulted it back in. The app now keeps that memory resident while the dashboard runs
-and releases it when it pauses.
+every write faulted it back in. The app now keeps that memory resident ("wired") while the
+dashboard runs and releases it when it pauses.
+
+That memory is not small. Each display has two drawing surfaces of the grid's pixel size, so the
+wired amount is **2 surfaces x grid width x grid height x 4 bytes per display**. On the machine
+measured above: Retina 2980x1672 px -> 2 x 19.9 MB, external 1490x836 px -> 2 x 5.0 MB, together
+**about 50 MB** - most of the app's 66 MB footprint, pinned whenever the display is on. Wired pages
+cannot be compressed or swapped, so the trade-off is: fewer page faults and less CPU for this app,
+about 50 MB taken out of the memory the system can reclaim for everything else. Settings >
+Performance > "Keep the drawing memory resident (less CPU, about 50 MB pinned)" (on by default)
+switches it off; the memory is then pageable again and, under memory pressure, the CPU figure
+above rises towards the 0.8 % of the earlier build.
 
 The microphone figures were measured with a generated test signal fed through the same path as
 the microphone (no sound involved); the installed app with a real microphone has not been

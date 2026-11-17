@@ -68,7 +68,8 @@ Fünf Reiter, auf Deutsch oder Englisch (nach der Systemsprache):
 - **Platzierung**: Position (neun Anker), Abstand zum Rand, höchstens Spalten und Zeilen, welche
   Bildschirme.
 - **Leistung**: Aktualisierung (0,5–60 s), Bildrate der Mikrofon-Ansichten (10–60, Vorgabe 20),
-  Pause, Pause im Akkubetrieb, Pause, solange der Schreibtisch verdeckt ist.
+  Pause, Pause im Akkubetrieb, Pause, solange der Schreibtisch verdeckt ist, Zeichenspeicher im
+  RAM festhalten (siehe „Ressourcen“).
 - **Audio**: Eingabegerät (Systemvorgabe oder ein bestimmtes Mikrofon).
 
 Die Einstellungen liegen als ein JSON-Block in der Defaults-Domain `io.celox.termstats-desktop`.
@@ -102,8 +103,19 @@ Wofür: etwa die Hälfte braucht der termstats-Kern zum Auslesen des Rechners (v
 Prozessliste, einmal je Messung), ein Viertel das Schreiben der geänderten Pixel. Ein früherer
 Build brauchte bei denselben Einstellungen 0,8 %: auf einem Mac unter Speicherdruck wurde der
 Bildspeicher zwischen zwei Aktualisierungen ausgelagert, und jeder Schreibzugriff holte ihn
-zurück. Die App hält diesen Speicher jetzt fest, solange das Dashboard läuft, und gibt ihn in
-einer Pause frei.
+zurück. Die App hält diesen Speicher jetzt fest („wired“), solange das Dashboard läuft, und gibt
+ihn in einer Pause frei.
+
+Das ist nicht wenig. Jeder Bildschirm hat zwei Zeichenflächen in der Pixelgröße des Rasters, fest
+belegt sind also **2 Flächen x Rasterbreite x Rasterhöhe x 4 Byte je Bildschirm**. Auf dem oben
+gemessenen Rechner: Retina 2980x1672 px -> 2 x 19,9 MB, externer Bildschirm 1490x836 px -> 2 x
+5,0 MB, zusammen **rund 50 MB** – der größte Teil der 66 MB der App, fest belegt, solange der
+Bildschirm an ist. Fest belegter Speicher kann weder komprimiert noch ausgelagert werden; der
+Tausch lautet also: weniger Seitenfehler und weniger CPU für diese App, dafür rund 50 MB weniger
+Speicher, den das System für alles andere zurückholen kann. Einstellungen > Leistung >
+„Zeichenspeicher im RAM festhalten (weniger CPU, rund 50 MB fest belegt)“ (Vorgabe: an) schaltet
+es ab; der Speicher ist dann wieder auslagerbar, und unter Speicherdruck steigt die CPU-Last
+Richtung der 0,8 % des früheren Builds.
 
 Die Mikrofon-Werte stammen aus einem erzeugten Testsignal, das denselben Weg nimmt wie das
 Mikrofon (kein Ton); die installierte App mit echtem Mikrofon ist noch nicht gemessen. Die
