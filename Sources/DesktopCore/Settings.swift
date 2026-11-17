@@ -185,6 +185,13 @@ public struct Settings: Codable, Equatable, Sendable {
     }
 
     /// What the core draws.
+    /// `coreOptions` with the interval in effect (the plan's: doubled on low power).
+    public func coreOptions(interval: Double) -> CoreOptions {
+        var o = coreOptions
+        o.interval = interval
+        return o
+    }
+
     public var coreOptions: CoreOptions {
         typealias V = CoreOptions.View
         typealias C = CoreOptions.Chrome

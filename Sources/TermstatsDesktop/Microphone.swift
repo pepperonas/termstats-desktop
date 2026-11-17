@@ -36,6 +36,13 @@ final class Microphone {
     private var noDevice = false
     /// `AVAudioEngineConfigurationChange` restarts: at most 3 a minute, then it stays stopped.
     private var budget = RestartBudget()
+    /// What the core's audio panels were last told (nil before the first start).
+    private(set) var shownState: AudioState?
+    /// Sound arrives (the engine or the debug signal runs). The tick policy draws at the audio
+    /// frame rate only then; `onLiveChange` reports a change (asynchronously, never re-entrant).
+    var isLive: Bool { engine != nil || fake != nil }
+    var onLiveChange: (() -> Void)?
+    private var reportedLive = false
 
     /// Debug signal instead of the microphone: `TSD_FAKE_AUDIO=<bpm>`, only with `TSD_LOG=1`.
     static let fakeBPM: Double? = {
@@ -52,6 +59,7 @@ final class Microphone {
     /// Called after every plan: opens or closes the microphone; a new device restarts it. Nothing
     /// happens when it already is in the wanted state - no retry loop on a failure.
     func set(wanted: Bool, deviceUID: String?) {
+        defer { reportLive() }
         if !wanted {
             if activeFor != nil { stop() }
             return
@@ -59,6 +67,31 @@ final class Microphone {
         if let current = activeFor, current == deviceUID { return }
         if activeFor != nil { stop() }
         start(deviceUID: deviceUID)
+    }
+
+    /// The permission may have been granted in System Settings since the panels said "no
+    /// permission": one status read, and a start when it is granted now. Called on events only
+    /// (menu or settings window opened, unlock, session active, app active) - no timer, no loop.
+    func recheckPermission() {
+        guard Self.fakeBPM == nil, Self.hasUsage, let uid = activeFor,
+              MicrophoneDecision.recheck(active: true, lastShown: shownState, permission: Self.permission())
+        else { return }
+        Ticker.note("microphone: access was granted meanwhile, starting")
+        stop()
+        start(deviceUID: uid)
+        reportLive()
+    }
+
+    private func show(_ state: AudioState) {
+        shownState = state
+        bridge.setAudioState(state)
+    }
+
+    private func reportLive() {
+        guard isLive != reportedLive else { return }
+        reportedLive = isLive
+        Ticker.note("microphone: \(isLive ? "live" : "not live")")
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onLiveChange?() } }
     }
 
     func start(deviceUID: String?) {
@@ -87,7 +120,7 @@ final class Microphone {
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.answered() } }
             }
         case .show(let state):
-            bridge.setAudioState(state)
+            show(state)
             if state == .noDevice { effective = .some(explicit); noDevice = true }
             if !hasUsage { outcome("microphone: no usage description (not running from the app bundle)") }
             else { outcome("microphone: \(state == .noDevice ? "no input device" : "no permission")") }
@@ -102,6 +135,7 @@ final class Microphone {
         guard let uid = activeFor else { return }
         activeFor = nil
         start(deviceUID: uid)
+        reportLive()
     }
 
     func stop() {
@@ -145,6 +179,7 @@ final class Microphone {
         Ticker.note("microphone: input devices changed, restarting")
         stop()
         start(deviceUID: uid)
+        reportLive()
     }
 
     // MARK: The real input
@@ -165,13 +200,13 @@ final class Microphone {
         let hardware = input.inputFormat(forBus: 0)
         let format = input.outputFormat(forBus: 0)
         guard hardware.channelCount > 0, hardware.sampleRate > 0, format.channelCount > 0, format.sampleRate > 0 else {
-            bridge.setAudioState(.noDevice)
+            show(.noDevice)
             noDevice = true
             outcome("microphone: the input has no channels")
             return
         }
         guard hardware.sampleRate == format.sampleRate else {
-            bridge.setAudioState(.noDevice)
+            show(.noDevice)
             noDevice = true
             outcome("microphone: input format mismatch (\(Int(hardware.sampleRate)) Hz vs \(Int(format.sampleRate)) Hz), not listening")
             return
@@ -184,7 +219,7 @@ final class Microphone {
         } catch {
             input.removeTap(onBus: 0)
             feed.close()
-            bridge.setAudioState(.noDevice)
+            show(.noDevice)
             noDevice = true
             outcome("microphone: the engine did not start: \(error.localizedDescription)")
             return
@@ -192,7 +227,7 @@ final class Microphone {
         self.engine = engine
         self.feed = feed
         noDevice = false
-        bridge.setAudioState(.running)
+        show(.running)
         outcome("microphone: listening, \(format.channelCount) ch at \(Int(format.sampleRate)) Hz")
         // A device change (unplugged, another default) invalidates the engine: start afresh -
         // at most `RestartBudget.limit` times a minute, then stay stopped ("no input device")
@@ -211,12 +246,14 @@ final class Microphone {
             Ticker.note("microphone: configuration changed, restarting")
             stop()
             start(deviceUID: uid)
+            reportLive()
         } else {
             // Stays "started" for this device (set() does not retry), but without an engine.
             teardown()
             noDevice = true
-            bridge.setAudioState(.noDevice)
+            show(.noDevice)
             outcome("microphone: configuration changed \(RestartBudget.limit) times within \(Int(RestartBudget.window)) s, stopped")
+            reportLive()
         }
     }
 
@@ -228,7 +265,7 @@ final class Microphone {
         source.start()
         self.fake = source
         self.feed = feed
-        bridge.setAudioState(.running)
+        show(.running)
         outcome("microphone: debug signal at \(bpm) BPM (TSD_FAKE_AUDIO), no device opened")
         startStats()
     }

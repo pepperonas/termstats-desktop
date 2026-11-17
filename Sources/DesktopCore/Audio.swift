@@ -150,6 +150,13 @@ public enum MicrophoneDecision {
         case show(AudioState)
     }
 
+    /// Re-run the decision now? Only a status read, made on events (menu or settings window
+    /// opened, unlock, session active, app active): when the microphone is wanted, the panels show
+    /// "no permission" and the permission is granted now (the user allowed it in System Settings).
+    public static func recheck(active: Bool, lastShown: AudioState?, permission: Permission) -> Bool {
+        active && lastShown == .noPermission && permission == .authorized
+    }
+
     /// `alreadyAsked`: a request was made this run - a still undetermined answer is not asked
     /// again (no retry loop), the panels say "access is off".
     public static func decide(permission: Permission, hasDevice: Bool, hasUsageString: Bool,

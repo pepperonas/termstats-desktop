@@ -11,6 +11,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let isPaused: () -> Bool
     private let togglePause: () -> Void
     private let openSettings: () -> Void
+    private let menuOpened: () -> Void
 
     /// `SMAppService.mainApp` only works from an app bundle; the bare binary cannot register.
     static var runsFromBundle: Bool { Bundle.main.bundleURL.pathExtension == "app" }
@@ -27,7 +28,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
-    init(isPaused: @escaping () -> Bool, togglePause: @escaping () -> Void, openSettings: @escaping () -> Void) {
+    init(isPaused: @escaping () -> Bool, togglePause: @escaping () -> Void, openSettings: @escaping () -> Void,
+         menuOpened: @escaping () -> Void = {}) {
+        self.menuOpened = menuOpened
         self.isPaused = isPaused
         self.togglePause = togglePause
         self.openSettings = openSettings
@@ -45,6 +48,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        menuOpened()
         rebuildMenu()
     }
 

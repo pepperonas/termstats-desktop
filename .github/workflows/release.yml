@@ -42,9 +42,8 @@ jobs:
         run: Scripts/package_release.sh "${GITHUB_REF_NAME}"
 
       - name: GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            build/release/*.zip
-            build/release/*.sha256
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" build/release/*.zip build/release/*.sha256 \
+            --title "termstats Desktop ${GITHUB_REF_NAME}" --generate-notes --verify-tag

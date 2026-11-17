@@ -63,7 +63,7 @@ Fünf Reiter, auf Deutsch oder Englisch (nach der Systemsprache):
 
 - **Ansichten**: CPU, Speicher, Netz, Platten, Diagramme, Prozesse; Kopfzeile, Uhr, Version,
   Marke; die Mikrofon-Ansichten (Equalizer, Pegel, Tempo).
-- **Darstellung**: Farbschema (die termstats-Themes), Schriftgröße (automatisch oder 9–32 pt),
+- **Darstellung**: Farbschema (die termstats-Themes), Schriftgröße (automatisch, oder 9–32 pt im Fenster; `Scripts/setting.sh` nimmt 8–32),
   Deckkraft von Hintergrund und Inhalt, kompakt, Rahmen.
 - **Platzierung**: Position (neun Anker), Abstand zum Rand, höchstens Spalten und Zeilen, welche
   Bildschirme.
@@ -109,7 +109,8 @@ ihn in einer Pause frei.
 Das ist nicht wenig. Jeder Bildschirm hat zwei Zeichenflächen in der Pixelgröße des Rasters, fest
 belegt sind also **2 Flächen x Rasterbreite x Rasterhöhe x 4 Byte je Bildschirm**. Auf dem oben
 gemessenen Rechner: Retina 2980x1672 px -> 2 x 19,9 MB, externer Bildschirm 1490x836 px -> 2 x
-5,0 MB, zusammen **rund 50 MB** – der größte Teil der 66 MB der App, fest belegt, solange der
+5,0 MB (nach der Formel gerechnet; macOS rundet jede Fläche auf ganze Seiten auf, belegt sind
+20,1 und 5,0 MB), zusammen **rund 50 MB** – der größte Teil der 66 MB der App, fest belegt, solange der
 Bildschirm an ist. Fest belegter Speicher kann weder komprimiert noch ausgelagert werden; der
 Tausch lautet also: weniger Seitenfehler und weniger CPU für diese App, dafür rund 50 MB weniger
 Speicher, den das System für alles andere zurückholen kann. Einstellungen > Leistung >
@@ -124,7 +125,8 @@ Bildrate der Mikrofon-Ansichten bleibt bei 20: bei 30 kostet der Equalizer mehr 
 ## Mikrofon und Datenschutz
 
 Das Mikrofon wird nur geöffnet, solange eine der drei Audio-Ansichten eingeschaltet ist und das
-Dashboard läuft; sind alle Audio-Ansichten aus (die Vorgabe), rührt die App das Mikrofon nicht an
+Dashboard läuft (und die Audio-Ansichten zeichnen nur dann mit der Audio-Bildrate, wenn wirklich
+Ton ankommt – ohne Freigabe oder Gerät im Takt des Dashboards); sind alle Audio-Ansichten aus (die Vorgabe), rührt die App das Mikrofon nicht an
 und fragt auch nicht nach der Freigabe. Solange sie zuhört, zeigt macOS den orangen Punkt in der
 Menüleiste. Der Ton wird auf diesem Mac zu Pegel, Tempo und Spektrum ausgewertet – nie
 aufgenommen, gespeichert oder irgendwohin gesendet. Ohne Freigabe oder ohne Eingabegerät sagen
@@ -133,18 +135,23 @@ die Audio-Felder das, und das Dashboard läuft weiter.
 Beim ersten Einschalten einer Audio-Ansicht in der installierten App fragt macOS nach dem
 Mikrofon (der Text kommt aus der App: „termstats Desktop zeigt Pegel, Tempo und Spektrum der
 Geräusche um deinen Mac …“). Wer ablehnt, sieht „microphone access is off“; freigeben lässt es
-sich später unter Systemeinstellungen > Datenschutz & Sicherheit > Mikrofon.
+sich später unter Systemeinstellungen > Datenschutz & Sicherheit > Mikrofon – die App merkt es,
+sobald ihr Menü oder das Einstellungsfenster geöffnet wird oder nach dem Entsperren.
 
 ## Grenzen und was noch niemand geprüft hat
 
 - Ad hoc signiert und nicht notarisiert (siehe oben).
 - Nur Apple Silicon, macOS 14 oder neuer.
-- Von Hand geprüft ist bisher nur das Dashboard auf zwei Bildschirmen. **Noch nicht geprüft**:
-  Klick auf den Hintergrund, um den Schreibtisch freizulegen (Sonomas „Klicken auf
-  Hintergrundbild zeigt Schreibtisch“), Stage Manager, Mission Control, Schreibtisch-Widgets,
-  Vollbild-Spaces, ein echter Ruhezustand mit Aufwachen und Sperren/Entsperren (die
-  Pausenlogik lief mit simulierten Bedingungen) und die Mikrofon-Ansichten mit echtem Mikrofon
-  (Freigabe-Dialog, Geräteauswahl, Abstecken).
+- Von einem Menschen ist noch nichts geprüft. Der Agent, der die App gebaut hat, hat nur
+  Fensteraufnahmen angesehen (das Dashboard auf zwei Bildschirmen, den Audio-Reiter der
+  Einstellungen); geklickt hat er nie. **Noch nicht geprüft**: Menüleisten-Menü und
+  Einstellungsfenster per Klick (jeder Eintrag, jedes Bedienelement), einen Bildschirm abstecken
+  oder seine Auflösung bzw. Skalierung ändern, Klick auf den Hintergrund, um den Schreibtisch
+  freizulegen (Sonomas „Klicken auf Hintergrundbild zeigt Schreibtisch“), Stage Manager, Mission
+  Control, Schreibtisch-Widgets, Vollbild-Spaces, ein echter Ruhezustand mit Aufwachen und
+  Sperren/Entsperren (die Pausenlogik lief mit simulierten Bedingungen) und die
+  Mikrofon-Ansichten mit echtem Mikrofon (Freigabe-Dialog, nachträgliche Freigabe,
+  Geräteauswahl, Abstecken).
 - „Bei Anmeldung starten“ einschalten: es nutzt `SMAppService.mainApp`, aus der installierten App
   ist es noch nicht ausprobiert (vor dem Registrieren meldet der Status „not found“).
 - Die CI- und Release-Workflows auf einem GitHub-Runner (Xcode 16): sie sind nie gelaufen, ob der

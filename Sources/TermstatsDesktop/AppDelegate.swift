@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var graceCheck: DispatchWorkItem?
     private var signals: [DispatchSourceSignal] = []
     private var reloadObserver: NSObjectProtocol?
+    private var activeObserver: NSObjectProtocol?
     private let started = Date()
     /// Debug: write snapshots here after each reload (TSD_SNAPSHOT_DIR).
     private let snapshotDir = ProcessInfo.processInfo.environment["TSD_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0) }
@@ -58,7 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 controller?.draw(now: now, force: force, regions: regions) ?? 0 },
                             now: { Self.now() })
         self.ticker = ticker
-        microphone = Microphone(bridge: bridge)
+        let microphone = Microphone(bridge: bridge)
+        // Sound started or stopped arriving: the audio frame rate follows (asynchronous callback).
+        microphone.onLiveChange = { [weak self] in self?.evaluate() }
+        self.microphone = microphone
         // A microphone plugged in or out: the microphone may switch device or recover from "no
         // input device", an open settings window lists the inputs afresh.
         deviceWatcher = AudioDeviceWatcher { [weak self] in
@@ -71,7 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onRebuild = { [weak self] in self?.rebuilt() }
         controller.onVisibilityChange = { [weak self] in self?.evaluate() }
         let power = PowerState()
-        power.onChange = { [weak self] in self?.evaluate() }
+        power.onChange = { [weak self] in
+            self?.microphone?.recheckPermission()   // unlock / session active: access may be on now
+            self?.evaluate()
+        }
         self.power = power
         installSignalHandlers()
         logLaunch()
@@ -79,7 +86,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = StatusItemController(
             isPaused: { [weak self] in self?.settings.paused ?? false },
             togglePause: { [weak self] in self?.store.update(from: .menu) { $0.paused.toggle() } },
-            openSettings: { [weak self] in self?.openSettings() })
+            openSettings: { [weak self] in self?.openSettings() },
+            menuOpened: { [weak self] in self?.microphone?.recheckPermission() })
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.microphone?.recheckPermission() } }
 
         reloadObserver = DistributedNotificationCenter.default().addObserver(
             forName: Settings.reloadNotification, object: nil, queue: .main
@@ -160,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openSettings(tab: Int? = nil) {
+        microphone?.recheckPermission()
         if settingsWindow == nil {
             settingsWindow = SettingsWindowController(store: store)
         }
@@ -187,12 +199,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             screenLocked: power.value("screenLocked", power.screenLocked),
             onBattery: power.value("onBattery", power.onBattery),
             lowPower: power.value("lowPower", power.lowPower),
+            audioLive: microphone?.isLive ?? false,
             settings: settings)
         let blocked = TickPolicy.blocked(conditions) != nil
         let invisibleFor = visibility.update(visible: visible, blocked: blocked, now: now)
         conditions.visibilityKnown = power.value("visibilityKnown", visibility.sawVisible)
         let plan = TickPolicy.plan(conditions, invisibleFor: invisibleFor)
         ticker.apply(plan)
+        controller.setCoreInterval(plan.interval)
         controller.setWired(MemoryWiring.wanted(running: plan.running, keepResident: settings.keepMemoryResident))
         // The microphone is open exactly while an audio view runs (paused, locked, asleep: closed).
         microphone?.set(wanted: plan.microphone, deviceUID: settings.inputDeviceUID)

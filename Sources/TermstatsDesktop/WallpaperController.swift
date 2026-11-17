@@ -32,6 +32,12 @@ final class WallpaperController {
     private(set) var displays: [Display] = []
     /// The surfaces' pages are wired while the dashboard runs (`setWired`), new ones follow.
     private var wired = false
+    /// Core options are sent only when they change (`ts_set_options` marks every row dirty).
+    private var optionsSync: CoreOptionsSync
+    /// The sampling interval in effect (the plan's); nil until the first plan.
+    private var coreInterval: Double?
+    /// What the selected screens looked like at the last rebuild.
+    private var screenSignature: ScreenSignature?
     private(set) var cols = 0
     private(set) var rows = 0
     /// What the margins were last painted with (theme bg, bgAlpha).
@@ -52,6 +58,7 @@ final class WallpaperController {
     init(bridge: CoreBridge, settings: Settings) {
         self.bridge = bridge
         self.settings = settings
+        optionsSync = CoreOptionsSync(sent: settings.coreOptions)   // the bridge was created with them
         setAlphas(settings)
         rebuild()
         screenObserver = NotificationCenter.default.addObserver(
@@ -59,6 +66,10 @@ final class WallpaperController {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if let last = self.screenSignature, last == Self.signature(self.chosenScreens()) {
+                    Self.note("screens changed: the selected screens are the same, no rebuild")
+                    return
+                }
                 Self.note("screens changed: rebuilding")
                 self.rebuild()
                 self.onRebuild?()
@@ -113,12 +124,7 @@ final class WallpaperController {
     func apply(_ new: Settings) {
         let old = settings
         settings = new
-        if !bridge.set(options: new.coreOptions) {
-            Self.note("the core refused theme '\(new.theme)': using default")
-            var fallback = new.coreOptions
-            fallback.theme = "default"
-            bridge.set(options: fallback)
-        }
+        syncCoreOptions()
         setAlphas(new)
         for display in displays {
             display.surface.bgAlpha = bgAlpha
@@ -130,6 +136,33 @@ final class WallpaperController {
         }
     }
 
+    /// The interval the plan samples at (doubled on low power): the core's chart titles follow it.
+    func setCoreInterval(_ interval: Double) {
+        guard interval > 0, interval != coreInterval else { return }
+        coreInterval = interval
+        syncCoreOptions()
+    }
+
+    /// Sends the core options when they differ from the last ones sent; a refused theme falls back
+    /// to "default".
+    private func syncCoreOptions() {
+        let options = settings.coreOptions(interval: coreInterval ?? settings.clamped().interval)
+        guard optionsSync.needsUpdate(options) else { return }
+        if !bridge.set(options: options) {
+            Self.note("the core refused theme '\(options.theme)': using default")
+            var fallback = options
+            fallback.theme = "default"
+            bridge.set(options: fallback)
+        }
+    }
+
+    static func signature(_ screens: [NSScreen]) -> ScreenSignature {
+        ScreenSignature(screens.map {
+            ScreenSignature.Screen(id: uuid(of: $0) ?? $0.localizedName, frame: $0.frame,
+                                   visibleFrame: $0.visibleFrame, scale: $0.backingScaleFactor)
+        })
+    }
+
     // MARK: Windows
 
     /// Closes every window and opens one per chosen screen.
@@ -138,6 +171,7 @@ final class WallpaperController {
         displays = []
         marginLook = nil
         let screens = chosenScreens()
+        screenSignature = Self.signature(screens)
         guard !screens.isEmpty else { cols = 0; rows = 0; return }
         let fits = screens.map {
             GridMetrics.fit(area: settings.anchor.fitArea($0.visibleFrame.size, inset: settings.inset),

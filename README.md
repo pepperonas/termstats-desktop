@@ -60,7 +60,7 @@ Five tabs, in English or German (following the system language):
 
 - **Views**: CPU, memory, network, disk, charts, processes; header, clock, version, brand; the
   microphone views (equalizer, level, tempo).
-- **Appearance**: theme (the termstats themes), font size (automatic or 9-32 pt), background and
+- **Appearance**: theme (the termstats themes), font size (automatic, or 9-32 pt in the window; `Scripts/setting.sh` accepts 8-32), background and
   content opacity, compact, borders.
 - **Placement**: position (nine anchors), distance from the edge, maximum columns and rows,
   which displays.
@@ -104,8 +104,9 @@ dashboard runs and releases it when it pauses.
 
 That memory is not small. Each display has two drawing surfaces of the grid's pixel size, so the
 wired amount is **2 surfaces x grid width x grid height x 4 bytes per display**. On the machine
-measured above: Retina 2980x1672 px -> 2 x 19.9 MB, external 1490x836 px -> 2 x 5.0 MB, together
-**about 50 MB** - most of the app's 66 MB footprint, pinned whenever the display is on. Wired pages
+measured above: Retina 2980x1672 px -> 2 x 19.9 MB, external 1490x836 px -> 2 x 5.0 MB (computed
+with the formula; macOS rounds each surface up to whole pages, 20.1 and 5.0 MB as allocated),
+together **about 50 MB** - most of the app's 66 MB footprint, pinned whenever the display is on. Wired pages
 cannot be compressed or swapped, so the trade-off is: fewer page faults and less CPU for this app,
 about 50 MB taken out of the memory the system can reclaim for everything else. Settings >
 Performance > "Keep the drawing memory resident (less CPU, about 50 MB pinned)" (on by default)
@@ -120,7 +121,8 @@ of a core.
 ## Microphone and privacy
 
 The microphone is opened only while one of the three audio views is switched on and the
-dashboard runs; with all audio views off (the default) the app does not touch the microphone and
+dashboard runs (and the audio views redraw at the audio frame rate only while sound actually
+arrives - without permission or device they update with the dashboard interval); with all audio views off (the default) the app does not touch the microphone and
 does not ask for permission. While it listens, macOS shows the orange indicator in the menu bar.
 The sound is analysed on this Mac into level, tempo and spectrum - it is never recorded, stored
 or sent anywhere. Without permission or without an input device the audio panels say so and the
@@ -129,17 +131,22 @@ dashboard keeps running.
 The first time an audio view is switched on in the installed app, macOS asks for microphone
 access (the text comes from the app: "termstats Desktop shows level, tempo and spectrum of the
 sound around your Mac…"). If you deny it, the panels show "microphone access is off"; allow it
-later under System Settings > Privacy & Security > Microphone.
+later under System Settings > Privacy & Security > Microphone - the app notices the next time
+its menu or settings window is opened, or after an unlock.
 
 ## Known limits and what has not been checked yet
 
 - Ad-hoc signed and not notarised (see above).
 - Apple silicon only; macOS 14 or later.
-- Checked by a person so far: nothing beyond the dashboard on two displays. **Not checked yet**:
-  clicking the wallpaper to reveal the desktop (Sonoma's "click wallpaper to show desktop"),
-  Stage Manager, Mission Control, desktop widgets, full-screen spaces, a real sleep/wake and
-  lock/unlock cycle (the pause logic was driven with simulated conditions), and the microphone
-  views with a real microphone (permission prompt, device choice, unplugging).
+- Nothing has been checked by a person yet. The agent that built the app looked at window
+  captures only (the dashboard on two displays, the Audio tab of the settings window); it never
+  clicked anything. **Not checked yet**: the menu-bar menu and the settings window used by
+  clicking (every item, every control), unplugging a display or changing its resolution or
+  scale, clicking the wallpaper to reveal the desktop (Sonoma's "click wallpaper to show
+  desktop"), Stage Manager, Mission Control, desktop widgets, full-screen spaces, a real
+  sleep/wake and lock/unlock cycle (the pause logic was driven with simulated conditions), and
+  the microphone views with a real microphone (permission prompt, granting access later, device
+  choice, unplugging).
 - Switching Launch at Login on: it uses `SMAppService.mainApp`, and from the installed app it has
   not been tried yet (before registering, the status reads "not found").
 - The CI and release workflows on a GitHub runner (Xcode 16): they have never run, so whether the

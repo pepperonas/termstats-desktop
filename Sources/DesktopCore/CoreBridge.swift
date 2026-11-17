@@ -1,4 +1,5 @@
 import CTermstatsCore
+import os
 
 /// What the core draws: sections (`views`), header/footer content (`chrome`), the sampling
 /// interval the chart titles are computed from, and the theme by name (see `CoreBridge.themes`).
@@ -155,6 +156,9 @@ public enum AudioState: Int32, Sendable {
 /// which holds the bridge, so the bridge cannot be freed while a tap can still call it.
 public final class CoreBridge {
     private let core: OpaquePointer
+    private static let log = Logger(subsystem: "io.celox.termstats-desktop", category: "core")
+    /// The first failure of each kind is logged once (a frozen wallpaper leaves an explanation).
+    private var failures = OnceLog()
 
     /// nil when the options are refused (unknown theme, interval not a positive number).
     public init?(options: CoreOptions) {
@@ -175,7 +179,10 @@ public final class CoreBridge {
 
     /// Reads the machine. `now` is a monotonic time in seconds.
     public func sample(now: Double) {
-        _ = ts_sample(core, now)
+        let code = ts_sample(core, now)
+        if code != 0 && failures.first("sample") {
+            Self.log.error("ts_sample failed (\(code, privacy: .public)); later failures are not logged")
+        }
     }
 
     /// Draws `regions` of the frame into a grid of `width` x `height` cells (clamped by the core
@@ -185,7 +192,13 @@ public final class CoreBridge {
         let w = UInt32(clamping: max(width, 0))
         let h = UInt32(clamping: max(height, 0))
         var out = TsFrame()
-        guard ts_draw(core, w, h, now, regions.rawValue, &out) == 0, let cells = out.cells else { return nil }
+        let code = ts_draw(core, w, h, now, regions.rawValue, &out)
+        guard code == 0, let cells = out.cells else {
+            if failures.first("draw") {
+                Self.log.error("ts_draw failed (\(code, privacy: .public), cells \(out.cells == nil ? "missing" : "present", privacy: .public)); later failures are not logged")
+            }
+            return nil
+        }
         let dirty = out.dirty_len == 0 || out.dirty_rows == nil
             ? [] : UnsafeBufferPointer(start: out.dirty_rows, count: Int(out.dirty_len)).map(Int.init)
         return GridFrame(width: Int(out.w), height: Int(out.h),

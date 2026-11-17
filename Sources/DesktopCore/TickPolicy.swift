@@ -21,10 +21,14 @@ public enum TickPolicy {
         public var screenLocked: Bool
         public var onBattery: Bool
         public var lowPower: Bool
+        /// The microphone (or the debug signal) delivers sound. Without it an audio view only
+        /// shows why there is none, so the dashboard interval is enough.
+        public var audioLive: Bool
         public var settings: Settings
 
         public init(userPaused: Bool, anyWindowVisible: Bool, visibilityKnown: Bool, displayAsleep: Bool,
-                    sessionActive: Bool, screenLocked: Bool, onBattery: Bool, lowPower: Bool, settings: Settings) {
+                    sessionActive: Bool, screenLocked: Bool, onBattery: Bool, lowPower: Bool,
+                    audioLive: Bool = true, settings: Settings) {
             self.userPaused = userPaused
             self.anyWindowVisible = anyWindowVisible
             self.visibilityKnown = visibilityKnown
@@ -33,6 +37,7 @@ public enum TickPolicy {
             self.screenLocked = screenLocked
             self.onBattery = onBattery
             self.lowPower = lowPower
+            self.audioLive = audioLive
             self.settings = settings
         }
     }
@@ -46,8 +51,13 @@ public enum TickPolicy {
         public var microphone: Bool
         /// The condition that stopped it, or "ok".
         public var reason: String
+        /// The sampling interval in effect (the setting, doubled on low power): the core's chart
+        /// titles and axes are computed from it.
+        public var interval: Double
 
-        public init(running: Bool, framePeriod: Double, sampleEvery: Int, microphone: Bool, reason: String) {
+        public init(running: Bool, framePeriod: Double, sampleEvery: Int, microphone: Bool, reason: String,
+                    interval: Double = 0) {
+            self.interval = interval
             self.running = running
             self.framePeriod = framePeriod
             self.sampleEvery = sampleEvery
@@ -105,11 +115,13 @@ public enum TickPolicy {
             interval *= 2
             fps = max(minLowPowerFPS, fps / 2)
         }
-        let framePeriod = audio ? 1 / fps : interval
-        let sampleEvery = audio ? max(1, Int((interval * fps).rounded())) : 1
+        // The audio frame rate only while sound arrives; the microphone stays wanted either way.
+        let fast = audio && c.audioLive
+        let framePeriod = fast ? 1 / fps : interval
+        let sampleEvery = fast ? max(1, Int((interval * fps).rounded())) : 1
         let running = stop == nil
         return Plan(running: running, framePeriod: framePeriod, sampleEvery: sampleEvery,
-                    microphone: running && audio, reason: stop ?? "ok")
+                    microphone: running && audio, reason: stop ?? "ok", interval: interval)
     }
 
     /// Seconds until "not visible" may stop the dashboard (when to re-evaluate), 0 when it may now.

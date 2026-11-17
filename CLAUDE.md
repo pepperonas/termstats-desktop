@@ -185,7 +185,10 @@ Scripts/package_release.sh v$(cat VERSION)
   rows 8...500, inset 0...400, font 8...32 pt); an unknown anchor is `.center`.
   ⚠️ Because of the `try?` per field, `decode` and `decodeIfPresent` behave alike there (an
   equivalent mutant) - the pin that matters is "strict decoding goes red".
-- `coreOptions`: views bits 1...256 incl. the three audio bits (the ABI-1 core ignores them);
+- `coreOptions`: views bits 1...256 incl. the three audio bits (ABI 2 draws them);
+  `coreOptions(interval:)` carries the plan's EFFECTIVE interval (doubled on low power) so chart
+  titles/axes match; `WallpaperController` sends options only when they changed (`CoreOptionsSync`,
+  started with the options the bridge was created with) - `ts_set_options` marks every row dirty;
   chrome HEADER/CLOCK/VERSION/BRAND from the four switches, FOOTER iff `showBrand` (the footer only
   carries the brand here), HINT never. The core drops header fields by width: at 100 columns the
   version is not drawn even when on.
@@ -240,8 +243,9 @@ the `reason`:
 | `pauseWhenHidden && visibilityKnown && !anyWindowVisible` for >= 10 s (`invisibleGrace`) | stopped, `not visible` |
 | otherwise | running, `ok` |
 
-Cadence (settings clamped first): no audio view -> frame = interval, sampleEvery 1; any audio
-view (equalizer/bpm/level) -> frame = 1/audioFPS, sampleEvery = round(interval * fps) (>= 5
+Cadence (settings clamped first): no audio view, OR an audio view while `audioLive` is false (the
+microphone / debug signal delivers nothing: no permission, no device, bare binary) -> frame =
+interval, sampleEvery 1, microphone still wanted; an audio view with sound arriving -> frame = 1/audioFPS, sampleEvery = round(interval * fps) (>= 5
 through the clamps); low power -> interval x2, fps / 2 but never below 10. `microphone =
 running && audio view` opens/closes `Microphone` after every evaluation. A frame that samples
 draws `.all`; a frame between samples draws only `.audio` (`TickMachine.regions(sampling:)`) - the
@@ -307,6 +311,29 @@ with the screen locked and asleep: `not visible`. ⚠️ Open: whether a normall
   paused (display asleep + locked) 0.00 s over 60 s; running at 2 s, 149x44 @16 pt 0.19 s / 60 s
   = 0.32 %, 199x58 @12 pt 0.11 s / 60 s = 0.18 %; equalizer cadence (30 fps, ABI 1 draws only,
   mostly unchanged frames) 0.28 s / 30 s = 0.93 % of a core.
+
+## Final review wave (2026-11-17)
+
+- `audioLive` (Conditions): `Microphone.isLive` = engine or debug signal running. The microphone
+  reports a change through `onLiveChange` (async on main, never re-entrant) and the AppDelegate
+  re-evaluates: an audio view with no sound arriving draws at the dashboard interval, the
+  microphone stays wanted (so it can start and report back). Log `microphone: live|not live`.
+  Not done, on purpose: slowing down while the analyser hears no music - no `ts_*` call reports
+  it, and a Swift-side heuristic was ruled out (core unchanged).
+- Permission granted later: `Microphone.recheckPermission()` - one `AVCaptureDevice.authorizationStatus`
+  read, start when `MicrophoneDecision.recheck(active:lastShown:permission:)` (wanted, panels last
+  told `.noPermission`, now authorized). Called when the status menu opens (`menuNeedsUpdate`),
+  when the settings window opens, on `PowerState.onChange` (unlock, session active, wake, ...) and
+  on `NSApplication.didBecomeActive`. No timer. Never touched without a usage description.
+- Screen notifications: `ScreenSignature` (ids, frames, visible frames, scales of the SELECTED
+  screens, in order) is kept from the last rebuild; an unchanged signature skips the rebuild
+  (log `screens changed: the selected screens are the same, no rebuild`).
+- `CoreBridge.sample`/`draw` log their first failure once per kind (`OnceLog`, Logger category
+  `core`), so a frozen wallpaper leaves an explanation.
+- release.yml: `gh release create "$GITHUB_REF_NAME" … --generate-notes --verify-tag` with
+  `GH_TOKEN: ${{ github.token }}` (no third-party action).
+- Settings label no longer carries a number; the README keeps the formula and the figures
+  (computed 2 x 19.9 + 2 x 5.0 MB; allocated, page-rounded `allocationSize` 2 x 20.1 + 2 x 5.0 MB).
 
 ## Microphone (Task 8)
 
@@ -402,7 +429,8 @@ blitting per 2 s tick. Found, in this order:
    them; `WallpaperController.setWired(plan.running)` from `AppDelegate.evaluate`, new layers
    follow; the wiring keeps each IOSurface alive until it is unlocked. Measured: 618-918 -> ~25
    faults per present, @2x blit 3.2 ms -> 1.4 ms per present. Log line `surfaces wired|unwired`.
-   Cost: 2 surfaces x grid px x 4 B per display = here 2 x 20.1 MB + 2 x 5.0 MB (`allocationSize`)
+   Cost: 2 surfaces x grid px x 4 B per display = here 2 x 19.9 MB + 2 x 5.0 MB computed,
+   2 x 20.1 MB + 2 x 5.0 MB as allocated (`allocationSize`, page-rounded)
    ≈ 50 MB wired, not compressible or swappable. Setting `keepMemoryResident` (default true,
    Performance tab) - `MemoryWiring.wanted(running:keepResident:)`; applying it wires/unwires at once
    (checked live: `surfaces unwired` / `surfaces wired` on two reloads). A surface whose creation-time

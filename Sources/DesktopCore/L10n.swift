@@ -85,8 +85,8 @@ public enum L10n {
         .paused: ("Paused", "Pausiert"),
         .pauseOnBattery: ("Pause on battery", "Im Akkubetrieb pausieren"),
         .pauseWhenHidden: ("Pause while the desktop is covered", "Pausieren, solange der Schreibtisch verdeckt ist"),
-        .keepMemoryResident: ("Keep the drawing memory resident (less CPU, about 50 MB pinned)",
-                              "Zeichenspeicher im RAM festhalten (weniger CPU, rund 50 MB fest belegt)"),
+        .keepMemoryResident: ("Keep the drawing memory resident (less CPU, pins that memory)",
+                              "Zeichenspeicher im RAM festhalten (weniger CPU, belegt diesen Speicher fest)"),
         .audioFPS: ("Audio frames per second", "Audio-Bilder pro Sekunde"),
         .inputDevice: ("Input device", "Eingabegerät"),
         .inputDeviceDefault: ("System default", "Systemstandard")
