@@ -27,6 +27,8 @@ public final class Blitter {
     private var shadow: [Shown]
     private var primed = false
     private var lastLook: (bg: UInt32, text: UInt32, bgAlpha: UInt8, contentAlpha: UInt8)?
+    /// The part of the grid the last drawn frame covered.
+    private var lastSize: (w: Int, h: Int)?
 
     public init(metrics: GridMetrics, cols: Int, rows: Int) {
         self.metrics = metrics
@@ -56,36 +58,53 @@ public final class Blitter {
     public func blit(frame: GridFrame, rows scan: [Int], into buffer: UnsafeMutableRawPointer, bytesPerRow: Int,
                      bgAlpha: UInt8, contentAlpha: UInt8, force: Bool) -> Int {
         let look = (frame.themeBG & 0xFF_FFFF, frame.themeText & 0xFF_FFFF, bgAlpha, contentAlpha)
+        let w = min(cols, frame.width), h = min(rows, frame.height)
+        // Nothing is drawn (and nothing remembered) for a frame or buffer that cannot be read
+        // or written whole: the next good frame must still be a first frame.
+        guard cols > 0, rows > 0, w > 0, h > 0, frame.cells.count >= frame.width * frame.height,
+              bytesPerRow >= pixelWidth * 4 else { return 0 }
+
         var all = force || !primed
         if let last = lastLook, last != look { all = true }
+        // A frame of another size than the last one: the cells it no longer covers are stale.
+        if let last = lastSize, last != (w, h) { all = true }
         lastLook = look
+        lastSize = (w, h)
         primed = true
 
-        let w = min(cols, frame.width), h = min(rows, frame.height)
-        guard w > 0, h > 0, frame.cells.count >= frame.width * frame.height else { return 0 }
         let stride = bytesPerRow / 4
         let pixels = buffer.assumingMemoryBound(to: UInt32.self)
         let ctx = Paint(bg: look.0, text: look.1, bgAlpha: bgAlpha, contentAlpha: contentAlpha)
+        // What a cell outside the frame shows: the background, like a space.
+        let blank = Shown(ch: 0x20, fg: ctx.text, bg: GridCell.defaultColor, bold: false)
         var written = 0
 
+        func put(_ cell: Shown, _ x: Int, _ y: Int) {
+            let index = y * cols + x
+            if !all && shadow[index] == cell { return }
+            shadow[index] = cell
+            draw(cell, at: pixels + y * metrics.cellH * stride + x * metrics.cellW, stride: stride, ctx)
+            written += 1
+        }
+
         func scanRow(_ y: Int) {
+            guard y < h else {
+                for x in 0..<cols { put(blank, x, y) }
+                return
+            }
             let rowBase = y * frame.width
             for x in 0..<w {
                 let raw = frame.cells[rowBase + x]
-                let cell = Shown(ch: raw.ch,
-                                 fg: raw.fg == GridCell.defaultColor ? ctx.text : raw.fg & 0xFF_FFFF,
-                                 bg: raw.bg == GridCell.defaultColor ? GridCell.defaultColor : raw.bg & 0xFF_FFFF,
-                                 bold: raw.bold != 0)
-                let index = y * cols + x
-                if !all && shadow[index] == cell { continue }
-                shadow[index] = cell
-                draw(cell, at: pixels + y * metrics.cellH * stride + x * metrics.cellW, stride: stride, ctx)
-                written += 1
+                put(Shown(ch: raw.ch,
+                          fg: raw.fg == GridCell.defaultColor ? ctx.text : raw.fg & 0xFF_FFFF,
+                          bg: raw.bg == GridCell.defaultColor ? GridCell.defaultColor : raw.bg & 0xFF_FFFF,
+                          bold: raw.bold != 0), x, y)
             }
+            for x in w..<cols { put(blank, x, y) }
         }
 
         if all {
-            for y in 0..<h { scanRow(y) }
+            for y in 0..<rows { scanRow(y) }
         } else {
             for y in scan where y >= 0 && y < h { scanRow(y) }
         }

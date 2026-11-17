@@ -11,6 +11,11 @@ public struct CoreOptions: Equatable, Sendable {
         public static let disk: UInt32 = 8
         public static let charts: UInt32 = 16
         public static let processes: UInt32 = 32
+        /// The audio views. ⚠️ The linked core (ABI 1) does not draw them yet and ignores
+        /// their bits; they arrive with the audio core.
+        public static let equalizer: UInt32 = 64
+        public static let bpm: UInt32 = 128
+        public static let level: UInt32 = 256
     }
 
     /// Bits of `chrome` (the header's TS_CHROME_*).

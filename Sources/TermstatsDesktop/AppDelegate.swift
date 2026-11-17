@@ -1,57 +1,161 @@
 import AppKit
 import DesktopCore
 
-/// Starts the core and the wallpaper windows and drives them with a fixed timer (Task 4; the
-/// tick policy with pauses comes later). SIGTERM/SIGINT log the CPU time used and exit.
+/// Starts the core, the wallpaper windows, the menu-bar item and drives the windows with a
+/// timer at the settings' interval (the tick policy with automatic pauses comes later).
+/// Settings come from the settings window (saved, then applied) or from outside: the
+/// distributed notification `Settings.reloadNotification` re-reads them from the defaults.
+/// SIGTERM/SIGINT log the CPU time used and exit.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    static let interval: Double = 2
     /// The first sample only primes the counters; the second, this long after it, gives rates.
     static let primeDelay: Double = 0.5
 
+    private var settings = Settings.load()
     private var bridge: CoreBridge?
     private var controller: WallpaperController?
+    private var statusItem: StatusItemController?
+    private var settingsWindow: SettingsWindowController?
     private var timer: DispatchSourceTimer?
+    private var timerInterval: Double = 0
+    /// A tick is due after `primeDelay` (start, resume); no timer before it.
+    private var priming = false
     private var signals: [DispatchSourceSignal] = []
+    private var reloadObserver: NSObjectProtocol?
     private var ticks = 0
     private var tickNanos: UInt64 = 0
     private var cellsWritten = 0
     private let started = Date()
+    /// Debug: write snapshots here after each reload (TSD_SNAPSHOT_DIR).
+    private let snapshotDir = ProcessInfo.processInfo.environment["TSD_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0) }
+    private var snapshots = 0
 
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let options = CoreOptions(views: CoreOptions.dashboardViews,
-                                  chrome: CoreOptions.Chrome.header | CoreOptions.Chrome.clock | CoreOptions.Chrome.footer,
-                                  interval: Self.interval, theme: "default")
+        var options = settings.coreOptions
+        if CoreBridge(options: options) == nil {
+            WallpaperController.note("the core refused theme '\(options.theme)': using default")
+            options.theme = "default"
+        }
         guard let bridge = CoreBridge(options: options) else {
             WallpaperController.note("the core refused the options")
             NSApp.terminate(nil)
             return
         }
         self.bridge = bridge
-        let controller = WallpaperController(bridge: bridge)
+        let controller = WallpaperController(bridge: bridge, settings: settings)
         controller.onRebuild = { [weak self] in self?.redraw() }
         self.controller = controller
         installSignalHandlers()
 
+        statusItem = StatusItemController(
+            isPaused: { [weak self] in self?.settings.paused ?? false },
+            togglePause: { [weak self] in
+                guard let self else { return }
+                var s = self.settings
+                s.paused.toggle()
+                self.change(s)
+            },
+            openSettings: { [weak self] in self?.openSettings() })
+
+        reloadObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Settings.reloadNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                WallpaperController.note("reload: settings re-read from the defaults")
+                self.apply(Settings.load())
+                self.settingsWindow?.refresh(self.settings)
+                self.snapshot()
+            }
+        }
+
+        // Even a paused dashboard shows one frame: prime, then draw once.
         bridge.sample(now: Self.now())
+        primeThenRun()
+
+        let env = ProcessInfo.processInfo.environment
+        if env["TSD_OPEN_SETTINGS"] == "1" {
+            openSettings(tab: env["TSD_SETTINGS_TAB"].flatMap(Int.init))
+        }
+    }
+
+    /// Debug: snapshots of every window (and the settings window, if open), numbered.
+    private func snapshot() {
+        guard let snapshotDir else { return }
+        snapshots += 1
+        let prefix = "snap\(snapshots)"
+        controller?.snapshot(to: snapshotDir, prefix: prefix)
+        settingsWindow?.snapshot(to: snapshotDir.appendingPathComponent("\(prefix)-settings.png"))
+    }
+
+    // MARK: Settings
+
+    /// A change from inside the app: save, tell whoever listens, apply.
+    private func change(_ new: Settings) {
+        let new = new.clamped()
+        new.save()
+        NotificationCenter.default.post(name: Settings.didChange, object: nil)
+        apply(new)
+    }
+
+    private func apply(_ new: Settings) {
+        let old = settings
+        settings = new
+        controller?.apply(new)
+        if new.paused != old.paused {
+            WallpaperController.note(new.paused ? "paused" : "resumed")
+            if new.paused {
+                stopTimer()
+            } else {
+                bridge?.sample(now: Self.now())   // a fresh baseline: rates over the pause would mislead
+                primeThenRun()
+            }
+        } else if !new.paused && timer != nil && new.interval != timerInterval {
+            startTimer()
+        }
+        redraw()
+    }
+
+    private func openSettings(tab: Int? = nil) {
+        if settingsWindow == nil {
+            settingsWindow = SettingsWindowController(settings: settings) { [weak self] in self?.change($0) }
+        }
+        settingsWindow?.show(settings, tab: tab)
+    }
+
+    // MARK: Ticks
+
+    private func primeThenRun() {
+        guard !priming else { return }
+        priming = true
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.primeDelay) {
             MainActor.assumeIsolated {
+                self.priming = false
                 self.tick()
-                self.startTimer()
+                self.snapshot()
+                if !self.settings.paused { self.startTimer() }
             }
         }
     }
 
     private func startTimer() {
+        stopTimer()
+        let interval = settings.interval
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + Self.interval, repeating: Self.interval, leeway: .milliseconds(200))
+        timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(Int(interval * 100)))
         timer.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.tick() }
         }
         timer.resume()
         self.timer = timer
+        timerInterval = interval
+    }
+
+    private func stopTimer() {
+        timer?.cancel()
+        timer = nil
     }
 
     /// Sample, draw, present.
@@ -65,11 +169,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ticks += 1
     }
 
-    /// Draw without sampling (after a rebuild: new windows must not wait for the next tick).
+    /// Draw without sampling (after a rebuild or a settings change: no waiting for the next tick).
     private func redraw() {
         guard let controller, ticks > 0 else { return }
         cellsWritten += controller.draw(now: Self.now())
     }
+
+    // MARK: Exit
 
     private func installSignalHandlers() {
         for sig in [SIGTERM, SIGINT] {

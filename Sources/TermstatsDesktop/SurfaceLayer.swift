@@ -25,6 +25,9 @@ final class SurfaceLayer {
     private var pending: [[Bool]] = []
     private var front = -1
     private var lastAlphas: (UInt8, UInt8)?
+    private var lockFailureNoted = false
+    /// A present was skipped: the screen does not show the latest frame.
+    private var behind = false
     /// Debug (TSD_VERIFY=1): after each present, compare the shown surface with a full render.
     private let verify: Blitter?
     private(set) var cellsWritten = 0
@@ -67,15 +70,25 @@ final class SurfaceLayer {
             for row in frame.dirtyRows where row >= 0 && row < rows { pending[i][row] = true }
         }
         let alphas = (bgAlpha, contentAlpha)
+        // Remembered only once a frame was shown with them: a skipped present must not hide the change.
         let alphasChanged = lastAlphas.map { $0 != alphas } ?? true
-        lastAlphas = alphas
-        // The surface on screen already shows the previous frame: nothing new, nothing to do.
-        if front >= 0 && frame.dirtyRows.isEmpty && !alphasChanged { return 0 }
+        // The surface on screen already shows the previous frame: nothing new, nothing to do
+        // (unless a present was skipped, then the screen is behind).
+        if front >= 0 && frame.dirtyRows.isEmpty && !alphasChanged && !behind { return 0 }
 
         let back = front < 0 ? 0 : 1 - front
         let surface = surfaces[back]
         let scan = (0..<rows).filter { pending[back][$0] }
-        surface.lock(options: [], seed: nil)
+        // A surface that cannot be locked is not written and not shown: its rows stay pending.
+        let locked = surface.lock(options: [], seed: nil)
+        guard locked == KERN_SUCCESS else {
+            if !lockFailureNoted {
+                lockFailureNoted = true
+                WallpaperController.note("IOSurface lock failed (\(locked)): frame skipped")
+            }
+            behind = true
+            return 0
+        }
         let written = blitters[back].blit(frame: frame, rows: scan, into: surface.baseAddress,
                                           bytesPerRow: surface.bytesPerRow, bgAlpha: bgAlpha,
                                           contentAlpha: contentAlpha, force: false)
@@ -84,9 +97,25 @@ final class SurfaceLayer {
         pending[back] = Array(repeating: false, count: rows)
         layer.contents = surface
         front = back
+        lastAlphas = alphas
+        behind = false
         cellsWritten += written
         presents += 1
         return written
+    }
+
+    /// The surface on screen as an image (debug snapshots), nil before the first present.
+    func shownImage() -> CGImage? {
+        guard front >= 0 else { return nil }
+        let surface = surfaces[front]
+        guard surface.lock(options: .readOnly, seed: nil) == KERN_SUCCESS else { return nil }
+        defer { surface.unlock(options: .readOnly, seed: nil) }
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let ctx = CGContext(data: surface.baseAddress, width: surface.width, height: surface.height,
+                                  bitsPerComponent: 8, bytesPerRow: surface.bytesPerRow, space: space, bitmapInfo: info)
+        else { return nil }
+        return ctx.makeImage()
     }
 
     /// Renders `frame` in full into a scratch buffer and counts pixels that differ from `surface`.

@@ -218,6 +218,100 @@ enum BlitterTests {
                 try assertEqual(n, 4)
                 try assertTrue(b.pixels.allSatisfy { $0 == BlitBench.opaque(BlitBench.red) })
             }
+            t.runTest(name: "a padded stride is honoured and the padding survives") {
+                let b = BlitBench(cols: 2, rows: 2)
+                let pad = 16
+                let stride = b.width + pad
+                let sentinel: UInt32 = 0xDEAD_BEEF
+                var buf = [UInt32](repeating: sentinel, count: stride * b.rows * b.metrics.cellH)
+                b.set(1, 1, 0x2588, fg: BlitBench.red)
+                let n = b.cells.withUnsafeBufferPointer { cells in
+                    let frame = GridFrame(width: 2, height: 2, cells: cells, dirtyRows: [0, 1],
+                                          themeBG: BlitBench.bg, themeText: BlitBench.text)
+                    return buf.withUnsafeMutableBytes { px in
+                        b.blitter.blit(frame: frame, into: px.baseAddress!, bytesPerRow: stride * 4,
+                                       bgAlpha: 255, contentAlpha: 255, force: false)
+                    }
+                }
+                try assertEqual(n, 4)
+                for y in 0..<(b.rows * b.metrics.cellH) {
+                    for x in b.width..<stride {
+                        try assertEqual(buf[y * stride + x], sentinel, "padding at (\(x), \(y))")
+                    }
+                }
+                // Last pixel of the red cell sits on the last row, just before the padding.
+                try assertEqual(buf[(b.rows * b.metrics.cellH - 1) * stride + b.width - 1], BlitBench.opaque(BlitBench.red))
+                try assertEqual(buf[0], BlitBench.opaque(BlitBench.bg))
+            }
+            t.runTest(name: "a stride narrower than the pixel width writes nothing") {
+                let b = BlitBench(cols: 2, rows: 2)
+                let sentinel: UInt32 = 0xDEAD_BEEF
+                var buf = [UInt32](repeating: sentinel, count: b.width * b.rows * b.metrics.cellH)
+                let n = b.cells.withUnsafeBufferPointer { cells in
+                    let frame = GridFrame(width: 2, height: 2, cells: cells, dirtyRows: [0, 1],
+                                          themeBG: BlitBench.bg, themeText: BlitBench.text)
+                    return buf.withUnsafeMutableBytes { px in
+                        b.blitter.blit(frame: frame, into: px.baseAddress!, bytesPerRow: b.width * 4 - 4,
+                                       bgAlpha: 255, contentAlpha: 255, force: false)
+                    }
+                }
+                try assertEqual(n, 0)
+                try assertTrue(buf.allSatisfy { $0 == sentinel })
+            }
+            t.runTest(name: "a malformed first frame does not prime: the next good one draws everything") {
+                let b = BlitBench(cols: 2, rows: 2)
+                var short = [TsCell](repeating: TsCell(ch: 32, fg: GridCell.defaultColor, bg: GridCell.defaultColor,
+                                                       bold: 0, _pad: (0, 0, 0)), count: 1)
+                let bad = short.withUnsafeMutableBufferPointer { buf in
+                    let frame = GridFrame(width: 2, height: 2, cells: UnsafeBufferPointer(buf), dirtyRows: [0, 1],
+                                          themeBG: BlitBench.bg, themeText: BlitBench.text)
+                    return b.pixels.withUnsafeMutableBytes { px in
+                        b.blitter.blit(frame: frame, into: px.baseAddress!, bytesPerRow: b.width * 4,
+                                       bgAlpha: 255, contentAlpha: 255, force: false)
+                    }
+                }
+                try assertEqual(bad, 0)
+                // A good frame that lists no dirty rows: only a blitter that never drew scans them all.
+                try assertEqual(b.blit(dirty: []), 4)
+                try assertTrue(b.pixels.allSatisfy { $0 == BlitBench.opaque(BlitBench.bg) })
+            }
+            t.runTest(name: "a frame smaller than the grid clears the rest to the background") {
+                let b = BlitBench(cols: 4, rows: 3)
+                var small = [TsCell](repeating: TsCell(ch: 0x2588, fg: BlitBench.red, bg: GridCell.defaultColor,
+                                                       bold: 0, _pad: (0, 0, 0)), count: 2 * 2)
+                let n = small.withUnsafeMutableBufferPointer { buf in
+                    let frame = GridFrame(width: 2, height: 2, cells: UnsafeBufferPointer(buf), dirtyRows: [0, 1],
+                                          themeBG: BlitBench.bg, themeText: BlitBench.text)
+                    return b.pixels.withUnsafeMutableBytes { px in
+                        b.blitter.blit(frame: frame, into: px.baseAddress!, bytesPerRow: b.width * 4,
+                                       bgAlpha: 255, contentAlpha: 255, force: false)
+                    }
+                }
+                try assertEqual(n, 12, "4 frame cells + 8 cleared")
+                try assertTrue(b.cellPixels(1, 1).joined().allSatisfy { $0 == BlitBench.opaque(BlitBench.red) })
+                for (cx, cy) in [(2, 0), (3, 1), (0, 2), (3, 2)] {
+                    try assertTrue(b.cellPixels(cx, cy).joined().allSatisfy { $0 == BlitBench.opaque(BlitBench.bg) },
+                                   "cell (\(cx), \(cy)) is not background")
+                }
+            }
+            t.runTest(name: "a full frame after a small one draws the cells the small one left blank") {
+                let b = BlitBench(cols: 4, rows: 3)
+                var small = [TsCell](repeating: TsCell(ch: 32, fg: GridCell.defaultColor, bg: GridCell.defaultColor,
+                                                       bold: 0, _pad: (0, 0, 0)), count: 2 * 2)
+                _ = small.withUnsafeMutableBufferPointer { buf in
+                    let frame = GridFrame(width: 2, height: 2, cells: UnsafeBufferPointer(buf), dirtyRows: [0, 1],
+                                          themeBG: BlitBench.bg, themeText: BlitBench.text)
+                    return b.pixels.withUnsafeMutableBytes { px in
+                        b.blitter.blit(frame: frame, into: px.baseAddress!, bytesPerRow: b.width * 4,
+                                       bgAlpha: 255, contentAlpha: 255, force: false)
+                    }
+                }
+                b.set(3, 2, 0x2588, fg: BlitBench.red)
+                // The core marks every row dirty after a size change; even if it did not, a size
+                // change must not leave the outside cells stale.
+                b.blit(dirty: [])
+                try assertTrue(b.cellPixels(3, 2).joined().allSatisfy { $0 == BlitBench.opaque(BlitBench.red) })
+            }
         }
     }
 

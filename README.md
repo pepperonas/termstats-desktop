@@ -1,8 +1,12 @@
 # termstats-desktop
 
 The [termstats](https://github.com/pepperonas/termstats) system dashboard as the macOS desktop
-background. Work in progress: so far the dashboard core links into a Swift package and draws a
-frame as text; the desktop windows and the renderer come next.
+background. Work in progress: the dashboard runs on the desktop of every display and is set up
+from a menu-bar item (Pause/Resume, Settings…, Launch at Login, Quit). The settings window has
+five tabs - Views (which dashboard sections, header and footer), Appearance (theme, font size,
+opacities, compact, borders), Placement (position, distance from the edge, maximum size,
+displays), Performance (update interval, pause) and Audio - and every change applies at once.
+The microphone views follow with the audio core. Texts in English and German.
 
 Requires macOS 14+, Apple silicon, Swift 6 and Rust (cargo).
 
@@ -14,6 +18,16 @@ Always from the repository root, the core first:
 Scripts/build_core.sh     # builds core/target/release/libtermstats_desktop_core.a
 swift run DesktopTests    # the test suite (homemade runner, exits non-zero on failure)
 swift run Probe           # one dashboard frame as plain text; optional: 160x48 nord
+```
+
+Run the app as a bare binary for now: `swift run TermstatsDesktop` (`TSD_LOG=1` logs to stderr).
+
+Change settings from a shell (the running app reloads at once):
+
+```sh
+Scripts/setting.sh '{"theme":"nord","processes":false,"anchor":"topLeft"}'
+Scripts/setting.sh --show
+Scripts/setting.sh --reset
 ```
 
 `swift build` fails at link time if `Scripts/build_core.sh` has not run.

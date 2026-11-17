@@ -2,20 +2,20 @@ import AppKit
 import DesktopCore
 import os
 
-/// One borderless window per screen, just above the wallpaper and below Finder's icons, each
-/// showing the same `cols x rows` grid: the bridge draws once, every display blits that frame
-/// at its own scale. The grid is the smallest fit across the screens, capped at 200x60.
-/// Rebuilt when the screens change.
+/// One borderless window per chosen screen, just above the wallpaper and below Finder's icons,
+/// each showing the same `cols x rows` grid: the bridge draws once, every display blits that
+/// frame at its own scale. The grid is the smallest fit across the screens, capped by the
+/// settings, and placed by the settings' anchor and inset. Rebuilt when the screens or a
+/// geometry setting change.
 @MainActor
 final class WallpaperController {
-    static let maxCols = 200
-    static let maxRows = 60
     private static let log = Logger(subsystem: "io.celox.termstats-desktop", category: "wallpaper")
+    private static let toStderr = ProcessInfo.processInfo.environment["TSD_LOG"] == "1"
 
-    /// Logs to the unified log and to stderr (the bare binary is run from a shell in this task).
+    /// Logs to the unified log, and to stderr with TSD_LOG=1.
     static func note(_ message: String) {
         log.info("\(message, privacy: .public)")
-        FileHandle.standardError.write(Data(("termstats-desktop: " + message + "\n").utf8))
+        if toStderr { FileHandle.standardError.write(Data(("termstats-desktop: " + message + "\n").utf8)) }
     }
 
     struct Display {
@@ -26,18 +26,22 @@ final class WallpaperController {
     }
 
     let bridge: CoreBridge
-    var bgAlpha: UInt8 = 230
-    var contentAlpha: UInt8 = 255
+    private(set) var settings: Settings
+    private(set) var bgAlpha: UInt8 = 230
+    private(set) var contentAlpha: UInt8 = 255
     private(set) var displays: [Display] = []
     private(set) var cols = 0
     private(set) var rows = 0
-    private var marginColor: UInt32?
+    /// What the margins were last painted with (theme bg, bgAlpha).
+    private var marginLook: (UInt32, UInt8)?
     private var screenObserver: NSObjectProtocol?
     /// Called after a rebuild so the owner can draw at once instead of waiting for the next tick.
     var onRebuild: (() -> Void)?
 
-    init(bridge: CoreBridge) {
+    init(bridge: CoreBridge, settings: Settings) {
         self.bridge = bridge
+        self.settings = settings
+        setAlphas(settings)
         rebuild()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -51,16 +55,74 @@ final class WallpaperController {
         }
     }
 
-    /// Closes every window and opens one per screen.
+    // MARK: Displays
+
+    /// The display's UUID string (stable across reboots and ports, unlike the CGDirectDisplayID).
+    static func uuid(of screen: NSScreen) -> String? {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue()
+        else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+
+    /// Every connected display: (uuid, name).
+    static func connectedDisplays() -> [(id: String, name: String)] {
+        NSScreen.screens.compactMap { screen in uuid(of: screen).map { ($0, screen.localizedName) } }
+    }
+
+    /// The screens the settings choose; all of them when none is chosen or none of the chosen
+    /// ones is connected (a desktop without the dashboard because a display was unplugged
+    /// would look like a crash).
+    private func chosenScreens() -> [NSScreen] {
+        let screens = NSScreen.screens
+        guard !settings.displayIDs.isEmpty else { return screens }
+        let chosen = screens.filter { Self.uuid(of: $0).map(settings.displayIDs.contains) ?? false }
+        if chosen.isEmpty { Self.note("none of the chosen displays is connected: using all") }
+        return chosen.isEmpty ? screens : chosen
+    }
+
+    // MARK: Settings
+
+    private func setAlphas(_ s: Settings) {
+        bgAlpha = UInt8((s.backgroundOpacity * 255).rounded())
+        contentAlpha = UInt8((s.contentOpacity * 255).rounded())
+    }
+
+    /// Applies new settings: core options, opacities, and - only when the grid's size or place
+    /// changes - new windows. The caller redraws afterwards.
+    func apply(_ new: Settings) {
+        let old = settings
+        settings = new
+        if !bridge.set(options: new.coreOptions) {
+            Self.note("the core refused theme '\(new.theme)': using default")
+            var fallback = new.coreOptions
+            fallback.theme = "default"
+            bridge.set(options: fallback)
+        }
+        setAlphas(new)
+        for display in displays {
+            display.surface.bgAlpha = bgAlpha
+            display.surface.contentAlpha = contentAlpha
+        }
+        if new.geometryDiffers(from: old) {
+            Self.note("geometry changed: rebuilding")
+            rebuild()
+        }
+    }
+
+    // MARK: Windows
+
+    /// Closes every window and opens one per chosen screen.
     func rebuild() {
         for display in displays { display.window.orderOut(nil); display.window.close() }
         displays = []
-        marginColor = nil
-        let screens = NSScreen.screens
+        marginLook = nil
+        let screens = chosenScreens()
         guard !screens.isEmpty else { cols = 0; rows = 0; return }
         let fits = screens.map {
-            GridMetrics.fit(area: $0.visibleFrame.size, scale: $0.backingScaleFactor, pointSize: nil,
-                            maxCols: Self.maxCols, maxRows: Self.maxRows)
+            GridMetrics.fit(area: settings.anchor.fitArea($0.visibleFrame.size, inset: settings.inset),
+                            scale: $0.backingScaleFactor, pointSize: settings.fontSize.map { CGFloat($0) },
+                            maxCols: settings.maxColumns, maxRows: settings.maxRows)
         }
         cols = fits.map(\.cols).min() ?? GridMetrics.minCols
         rows = fits.map(\.rows).min() ?? GridMetrics.minRows
@@ -89,13 +151,12 @@ final class WallpaperController {
             view.wantsLayer = true
             window.contentView = view
 
-            // The grid, centred in the visible frame (menu bar and Dock excluded), on whole pixels.
+            // The grid inside the visible frame (menu bar and Dock excluded), on whole pixels.
             let scale = fit.metrics.scale
             let size = surface.pointSize
             let visible = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
-            let x0 = ((visible.minX + (visible.width - size.width) / 2) * scale).rounded() / scale
-            let y0 = ((visible.minY + (visible.height - size.height) / 2) * scale).rounded() / scale
-            let grid = CGRect(origin: CGPoint(x: x0, y: y0), size: size)
+            let grid = CGRect(origin: settings.anchor.origin(in: visible, size: size, inset: settings.inset, scale: scale),
+                              size: size)
             surface.layer.frame = grid
 
             // The rest of the screen gets the dashboard's background too: four plain layers around
@@ -119,7 +180,35 @@ final class WallpaperController {
             window.orderFrontRegardless()
             displays.append(Display(screen: screen, window: window, surface: surface, margins: margins))
             Self.note("window \(window.windowNumber) on \(screen.localizedName): \(Int(screen.frame.width))x\(Int(screen.frame.height)) pt @\(scale)x, "
-                      + "\(fit.metrics.pointSize) pt, cell \(fit.metrics.cellW)x\(fit.metrics.cellH) px, fits \(fit.cols)x\(fit.rows), grid \(cols)x\(rows)")
+                      + "\(fit.metrics.pointSize) pt, cell \(fit.metrics.cellW)x\(fit.metrics.cellH) px, fits \(fit.cols)x\(fit.rows), grid \(cols)x\(rows), "
+                      + "anchor \(settings.anchor.rawValue) at \(Int(grid.minX)),\(Int(grid.minY))")
+        }
+    }
+
+    /// Debug (TSD_SNAPSHOT_DIR): writes what each window holds - margins in their colour, the
+    /// shown surface at its grid frame - as `<prefix>-w<windowNumber>.png`. Works while the
+    /// screen is locked or asleep, when the window server refuses `screencapture -l`.
+    func snapshot(to dir: URL, prefix: String) {
+        for display in displays {
+            guard let image = display.surface.shownImage() else { continue }
+            let scale = display.surface.metrics.scale
+            let size = display.screen.frame.size
+            let w = Int(size.width * scale), h = Int(size.height * scale)
+            let space = CGColorSpace(name: CGColorSpace.sRGB)!
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+            ctx.setFillColor(CGColor(gray: 0.5, alpha: 1))   // grey = the wallpaper under translucent parts
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.scaleBy(x: scale, y: scale)
+            for margin in display.margins {
+                if let color = margin.backgroundColor { ctx.setFillColor(color); ctx.fill(margin.frame) }
+            }
+            ctx.draw(image, in: display.surface.layer.frame)
+            guard let out = ctx.makeImage() else { continue }
+            let url = dir.appendingPathComponent("\(prefix)-w\(display.window.windowNumber).png")
+            let rep = NSBitmapImageRep(cgImage: out)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            Self.note("snapshot \(url.lastPathComponent)")
         }
     }
 
@@ -127,8 +216,9 @@ final class WallpaperController {
     @discardableResult
     func draw(now: Double) -> Int {
         guard cols > 0, rows > 0, let frame = bridge.draw(width: cols, height: rows, now: now) else { return 0 }
-        if marginColor != frame.themeBG {
-            marginColor = frame.themeBG
+        // Margins follow the theme AND the opacity (both can change without a rebuild).
+        if marginLook.map({ $0 != (frame.themeBG, bgAlpha) }) ?? true {
+            marginLook = (frame.themeBG, bgAlpha)
             let rgb = frame.themeBG
             let color = CGColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                                 blue: CGFloat(rgb & 255) / 255, alpha: CGFloat(bgAlpha) / 255)
