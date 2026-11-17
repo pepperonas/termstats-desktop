@@ -1,0 +1,4 @@
+module CTermstatsCore {
+    header "termstats_core.h"
+    export *
+}

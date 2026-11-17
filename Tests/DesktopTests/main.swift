@@ -1,0 +1,12 @@
+import Foundation
+
+// Homemade runner (no XCTest needed): each suite's run() registers its tests, the process exits
+// non-zero when one fails. Run with `swift run DesktopTests` from the package root, after
+// Scripts/build_core.sh.
+print("Starting termstats-desktop test suite...")
+let start = CFAbsoluteTimeGetCurrent()
+
+CoreBridgeTests.run()
+
+print(String(format: "Total test suite time: %.2f ms", (CFAbsoluteTimeGetCurrent() - start) * 1000))
+exit(TestRunner.shared.report() ? 0 : 1)
