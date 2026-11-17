@@ -24,7 +24,14 @@ public final class Blitter {
         var bold: Bool
     }
 
-    private var shadow: [Shown]
+    /// `cols * rows` cells; a raw buffer so the per-cell compare carries no exclusivity checks.
+    private let shadow: UnsafeMutablePointer<Shown>
+    /// Colour tables for glyph cells: entry `a` is the text colour at coverage `a` over the cell's
+    /// background, keyed by (fg, background pixel, content alpha). A glyph cell is then ONE pass
+    /// of table lookups - no background fill first, no blend arithmetic per pixel.
+    private var tables: [UInt64: UnsafeMutablePointer<UInt32>] = [:]
+    private var lastTable: (key: UInt64, table: UnsafeMutablePointer<UInt32>)?
+    static let maxTables = 512
     private var primed = false
     private var lastLook: (bg: UInt32, text: UInt32, bgAlpha: UInt8, contentAlpha: UInt8)?
     /// The part of the grid the last drawn frame covered.
@@ -35,7 +42,13 @@ public final class Blitter {
         self.cols = max(0, cols)
         self.rows = max(0, rows)
         atlas = GlyphAtlas(metrics: metrics)
-        shadow = Array(repeating: Shown(ch: 0, fg: 0, bg: 0, bold: false), count: self.cols * self.rows)
+        shadow = .allocate(capacity: max(1, self.cols * self.rows))
+        shadow.initialize(repeating: Shown(ch: 0, fg: 0, bg: 0, bold: false), count: max(1, self.cols * self.rows))
+    }
+
+    deinit {
+        shadow.deallocate()
+        for table in tables.values { table.deallocate() }
     }
 
     /// The pixel buffer size this blitter writes.
@@ -78,29 +91,28 @@ public final class Blitter {
         // What a cell outside the frame shows: the background, like a space.
         let blank = Shown(ch: 0x20, fg: ctx.text, bg: GridCell.defaultColor, bold: false)
         var written = 0
-
-        func put(_ cell: Shown, _ x: Int, _ y: Int) {
-            let index = y * cols + x
-            if !all && shadow[index] == cell { return }
-            shadow[index] = cell
-            draw(cell, at: pixels + y * metrics.cellH * stride + x * metrics.cellW, stride: stride, ctx)
-            written += 1
-        }
+        let cellW = metrics.cellW, cellH = metrics.cellH
+        let cells = frame.cells.baseAddress!
 
         func scanRow(_ y: Int) {
-            guard y < h else {
-                for x in 0..<cols { put(blank, x, y) }
-                return
+            let shadowRow = shadow + y * cols
+            let pixelRow = pixels + y * cellH * stride
+            for x in 0..<cols {
+                let cell: Shown
+                if y < h && x < w {
+                    let raw = cells[y * frame.width + x]
+                    cell = Shown(ch: raw.ch,
+                                 fg: raw.fg == GridCell.defaultColor ? ctx.text : raw.fg & 0xFF_FFFF,
+                                 bg: raw.bg == GridCell.defaultColor ? GridCell.defaultColor : raw.bg & 0xFF_FFFF,
+                                 bold: raw.bold != 0)
+                } else {
+                    cell = blank
+                }
+                if !all && shadowRow[x] == cell { continue }
+                shadowRow[x] = cell
+                draw(cell, at: pixelRow + x * cellW, stride: stride, ctx)
+                written += 1
             }
-            let rowBase = y * frame.width
-            for x in 0..<w {
-                let raw = frame.cells[rowBase + x]
-                put(Shown(ch: raw.ch,
-                          fg: raw.fg == GridCell.defaultColor ? ctx.text : raw.fg & 0xFF_FFFF,
-                          bg: raw.bg == GridCell.defaultColor ? GridCell.defaultColor : raw.bg & 0xFF_FFFF,
-                          bold: raw.bold != 0), x, y)
-            }
-            for x in w..<cols { put(blank, x, y) }
         }
 
         if all {
@@ -109,6 +121,27 @@ public final class Blitter {
             for y in scan where y >= 0 && y < h { scanRow(y) }
         }
         return written
+    }
+
+    /// The colour table for `fg` over the pixel `base` at content alpha `contentAlpha`.
+    @inline(__always)
+    private func table(fg: UInt32, base: UInt32, contentAlpha: UInt32) -> UnsafeMutablePointer<UInt32> {
+        let key = UInt64(fg & 0xFF_FFFF) << 40 | UInt64(contentAlpha & 255) << 32 | UInt64(base)
+        if let last = lastTable, last.key == key { return last.table }
+        let table: UnsafeMutablePointer<UInt32>
+        if let cached = tables[key] {
+            table = cached
+        } else {
+            if tables.count >= Self.maxTables {
+                for t in tables.values { t.deallocate() }
+                tables.removeAll(keepingCapacity: true)
+            }
+            table = .allocate(capacity: 256)
+            for a in 0..<256 { table[a] = Paint.over(fg, UInt32(a) * contentAlpha / 255, base) }
+            tables[key] = table
+        }
+        lastTable = (key, table)
+        return table
     }
 
     /// Premultiplied colour arithmetic for one blit.
@@ -162,10 +195,21 @@ public final class Blitter {
     private func draw(_ cell: Shown, at p: UnsafeMutablePointer<UInt32>, stride: Int, _ ctx: Paint) {
         let cw = metrics.cellW, chh = metrics.cellH
         let base = cell.bg == GridCell.defaultColor ? ctx.base : Paint.over(cell.bg, ctx.contentAlpha, ctx.base)
-        fill(p, stride: stride, 0, 0, cw, chh, base)
         let ch = cell.ch
-        if ch <= 0x20 { return }
+        let isShape = (ch >= 0x2800 && ch <= 0x28FF) || (ch >= 0x2580 && ch <= 0x259F)
+        if ch > 0x20 && !isShape {
+            drawGlyph(cell, at: p, stride: stride, base: base, contentAlpha: ctx.contentAlpha)
+            return
+        }
         let solid = Paint.over(cell.fg, ctx.contentAlpha, base)
+        // Shapes that cover the whole cell need no background under them.
+        if ch == 0x2588 { fill(p, stride: stride, 0, 0, cw, chh, solid); return }
+        if ch >= 0x2591 && ch <= 0x2593 {
+            fill(p, stride: stride, 0, 0, cw, chh, Paint.over(cell.fg, ctx.contentAlpha * (ch - 0x2590) / 4, base))
+            return
+        }
+        fill(p, stride: stride, 0, 0, cw, chh, base)
+        if ch <= 0x20 { return }
 
         if ch >= 0x2800 && ch <= 0x28FF {
             let bits = ch - 0x2800
@@ -188,9 +232,8 @@ public final class Blitter {
                 fill(p, stride: stride, 0, 0, cw * Int(0x2590 - ch) / 8, chh, solid)
             case 0x2590:                       // right half
                 fill(p, stride: stride, halfW, 0, cw - halfW, chh, solid)
-            case 0x2591...0x2593:              // shades: a quarter, a half, three quarters
-                fill(p, stride: stride, 0, 0, cw, chh,
-                     Paint.over(cell.fg, ctx.contentAlpha * (ch - 0x2590) / 4, base))
+            case 0x2591...0x2593:              // shades: drawn above (whole cell)
+                break
             case 0x2594:                       // upper eighth
                 fill(p, stride: stride, 0, 0, cw, max(1, chh / 8), solid)
             case 0x2595:                       // right eighth
@@ -206,21 +249,21 @@ public final class Blitter {
             return
         }
 
-        let mask = atlas.mask(ch: ch, bold: cell.bold)
-        guard let m = mask.baseAddress else { return }
-        let full = ctx.contentAlpha == 255
+    }
+
+    /// A glyph cell in one pass: every pixel is `table[mask]` (entry 0 is the background).
+    private func drawGlyph(_ cell: Shown, at p: UnsafeMutablePointer<UInt32>, stride: Int, base: UInt32,
+                           contentAlpha: UInt32) {
+        let cw = metrics.cellW, chh = metrics.cellH
+        guard let m = atlas.mask(ch: cell.ch, bold: cell.bold).baseAddress else {
+            fill(p, stride: stride, 0, 0, cw, chh, base)
+            return
+        }
+        let table = table(fg: cell.fg, base: base, contentAlpha: contentAlpha)
         for yy in 0..<chh {
             let row = p + yy * stride
             let mrow = m + yy * cw
-            for xx in 0..<cw {
-                let a = UInt32(mrow[xx])
-                if a == 0 { continue }
-                if a == 255 && full {
-                    row[xx] = solid
-                } else {
-                    row[xx] = Paint.over(cell.fg, full ? a : a * ctx.contentAlpha / 255, base)
-                }
-            }
+            for xx in 0..<cw { row[xx] = table[Int(mrow[xx])] }
         }
     }
 }

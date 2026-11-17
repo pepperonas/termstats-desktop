@@ -17,7 +17,8 @@ Voraussetzung: macOS 14 oder neuer auf Apple Silicon.
 
 ## Installieren
 
-Aus einem Release:
+**Noch ist kein Release veröffentlicht: die Workflows sind auf GitHub nie gelaufen (Actions-Abrechnung
+für dieses private Repository) – aus dem Quelltext bauen (unten).** Sobald es ein Release gibt:
 
 1. `termstats-Desktop-vX.Y.Z-macOS-arm64.zip` unter
    [Releases](https://github.com/pepperonas/termstats-desktop/releases) laden (und auf Wunsch mit
@@ -85,21 +86,28 @@ sind; nach einer Pause beginnt es mit einer frischen Basis, damit die Raten nich
 
 ## Ressourcen
 
-Gemessen auf einem MacBook Pro mit zwei Bildschirmen, Release-Build, alle Dashboard-Ansichten,
-2 s Intervall:
+Gemessen auf einem MacBook Pro (Apple Silicon) mit zwei Bildschirmen (Retina @2x und ein externer
+@1x), Release-Build, Raster 149x44 bei 16 pt, alle Dashboard-Ansichten, 2 s Intervall,
+`ps -o cputime` über 300 s (17.11.2026):
 
 | was | CPU (Anteil eines Kerns) | Speicher (phys_footprint) |
 |---|---|---|
-| Dashboard, Raster 149x44 bei 16 pt | 0,2–0,3 % | etwa 60 MB |
-| Dashboard + Equalizer + Pegel + Tempo, 20 fps | 2,5 % | 63–67 MB |
-| Equalizer allein, 20 fps | 2,4 % | 63–67 MB |
+| installierte App, Vorgaben (Dashboard) | 0,46 % | 66 MB |
+| Dashboard + Equalizer + Pegel + Tempo, 20 fps | 2,7 % | 66 MB |
+| Equalizer allein, 30 fps | 3,3 % | 65 MB |
+| Equalizer allein, 20 fps (frühere Messung) | 2,4 % | 63–67 MB |
 | pausiert (Bildschirm schläft, gesperrt) | 0,00 s in 60 s | – |
-| installierte App 0.1.0, Dashboard, 300 s, Lastdurchschnitt 12–75 | 0,80 % | 65 MB |
 
-Die beiden Dashboard-Zeilen weichen ab: die erste am nackten Binary bei Last 35–45, die zweite an
-der installierten App unter höherer Last; der Unterschied ist noch nicht untersucht.
+Wofür: etwa die Hälfte braucht der termstats-Kern zum Auslesen des Rechners (vor allem die
+Prozessliste, einmal je Messung), ein Viertel das Schreiben der geänderten Pixel. Ein früherer
+Build brauchte bei denselben Einstellungen 0,8 %: auf einem Mac unter Speicherdruck wurde der
+Bildspeicher zwischen zwei Aktualisierungen ausgelagert, und jeder Schreibzugriff holte ihn
+zurück. Die App hält diesen Speicher jetzt fest, solange das Dashboard läuft, und gibt ihn in
+einer Pause frei.
+
 Die Mikrofon-Werte stammen aus einem erzeugten Testsignal, das denselben Weg nimmt wie das
-Mikrofon; die installierte App mit echtem Mikrofon ist noch nicht gemessen.
+Mikrofon (kein Ton); die installierte App mit echtem Mikrofon ist noch nicht gemessen. Die
+Bildrate der Mikrofon-Ansichten bleibt bei 20: bei 30 kostet der Equalizer mehr als 3 % eines Kerns.
 
 ## Mikrofon und Datenschutz
 
@@ -125,8 +133,10 @@ sich später unter Systemeinstellungen > Datenschutz & Sicherheit > Mikrofon.
   Vollbild-Spaces, ein echter Ruhezustand mit Aufwachen und Sperren/Entsperren (die
   Pausenlogik lief mit simulierten Bedingungen) und die Mikrofon-Ansichten mit echtem Mikrofon
   (Freigabe-Dialog, Geräteauswahl, Abstecken).
-- „Bei Anmeldung starten“ nutzt `SMAppService.mainApp`; Einschalten aus der installierten App
-  ist noch nicht ausprobiert.
+- „Bei Anmeldung starten“ einschalten: es nutzt `SMAppService.mainApp`, aus der installierten App
+  ist es noch nicht ausprobiert (vor dem Registrieren meldet der Status „not found“).
+- Die CI- und Release-Workflows auf einem GitHub-Runner (Xcode 16): sie sind nie gelaufen, ob der
+  Code mit dem Swift von Xcode 16 übersetzt, ist also ungeprüft (hier gebaut mit Swift 6.4).
 
 ## Bauen und testen
 
@@ -153,9 +163,11 @@ TERMSTATS_LOCAL=1 TERMSTATS_LOCAL_PATH=../termstats/native Scripts/build_core.sh
 
 ## Releases
 
-Die Version steht in `VERSION`. Ein Tag `v<VERSION>` baut, testet und veröffentlicht
-`termstats-Desktop-v<VERSION>-macOS-arm64.zip` samt `.sha256` (GitHub Actions);
-`Scripts/package_release.sh v<VERSION>` macht dasselbe lokal nach `build/release/`.
+Die Version steht in `VERSION`. Ein Tag `v<VERSION>` soll
+`termstats-Desktop-v<VERSION>-macOS-arm64.zip` samt `.sha256` bauen, testen und veröffentlichen
+(GitHub Actions, `.github/workflows/release.yml`). **Noch ist kein Release veröffentlicht; die
+Workflows sind auf GitHub nie gelaufen (Abrechnung) – aus dem Quelltext bauen.**
+`Scripts/package_release.sh v<VERSION>` baut dasselbe Zip lokal nach `build/release/`.
 
 ## Lizenz
 

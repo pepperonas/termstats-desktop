@@ -43,6 +43,14 @@ cp "${RES}/Info.plist" "${APP}/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION}" "${APP}/Contents/Info.plist"
 plutil -lint "${APP}/Contents/Info.plist" >/dev/null
 cp -R "${RES}/de.lproj" "${APP}/Contents/Resources/"
+if [ ! -f "${RES}/AppIcon.icns" ]; then
+    # The .icns is committed; regenerate it when it is missing.
+    echo "==> AppIcon.icns missing: drawing it (Scripts/make_icon.swift)"
+    ICONSET="$(mktemp -d)/AppIcon.iconset"
+    swift "${SCRIPT_DIR}/make_icon.swift" "${ICONSET}"
+    iconutil -c icns "${ICONSET}" -o "${RES}/AppIcon.icns"
+    rm -rf "$(dirname "${ICONSET}")"
+fi
 cp "${RES}/AppIcon.icns" "${APP}/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "${APP}/Contents/PkgInfo"
 

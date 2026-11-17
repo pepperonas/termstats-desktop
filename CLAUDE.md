@@ -45,6 +45,7 @@ Sources/DesktopCore/       CoreBridge.swift: CoreOptions, GridCell, GridFrame, C
                            BeatSignal (debug/test signal), MicrophoneDecision (pure permission logic);
                            AudioDevices (CoreAudio input list, uid -> device, default input)
                            AppSupport.swift: RestartBudget, Settings.defaultsChoice, InputDeviceChoice, AppVersion
+                           MemoryWiring (mlock/munlock of the surfaces' pages while running, injectable)
 Sources/TermstatsDesktop/  the app: main, AppDelegate (gathers conditions, evaluates the policy, applies settings),
                            Ticker (thin shell: main-queue scheduler, clock, CPU time, log), PowerState
                            (system notifications -> conditions, debug overrides), Microphone (AVAudioEngine
@@ -69,6 +70,10 @@ From the package root, always in this order (`-Lcore/target/release` is relative
 Scripts/build_core.sh && swift run DesktopTests
 swift run Probe
 ```
+
+Blit benchmark (never fails, prints µs per cell on real dashboard frames, four size/scale pairs):
+`swift run -c release DesktopTests --bench` (`BENCH_REPS=400` for a longer run to `sample`).
+A debug build is ~30x slower - only release figures count.
 
 New test suite: add `FooTests.swift` with `@MainActor enum FooTests { static func run() }` and
 call it from `Tests/DesktopTests/main.swift`. Mutation-test new pins (change the code, watch
@@ -328,11 +333,11 @@ with the screen locked and asleep: `not visible`. ⚠️ Open: whether a normall
   (2) `installTap(format: nil)` - the node's own format; before it the hardware format
   (`inputFormat`) and the node format (`outputFormat`) must both have channels and a rate and the
   same rate, else `.noDevice` (installTap raises an ObjC exception Swift cannot catch on a mismatch).
-  (3) A stored device that is not connected is never passed explicitly (`InputDeviceChoice.explicit`);
+  Device-list restarts go through the same budget (fix round). (3) A stored device that is not connected is never passed explicitly (`InputDeviceChoice.explicit`);
   `AudioDeviceWatcher` (HAL listener on `kAudioHardwarePropertyDevices`, opens nothing, asks nothing)
   calls `Microphone.devicesChanged` (restart when the effective device changed or there was none:
-  `InputDeviceChoice.restart`) and refreshes an open settings window (the device popup's values are
-  read again on every refresh - `popup` takes an autoclosure). (4) `applicationWillTerminate` stops
+  `InputDeviceChoice.restart`) and re-lists ONLY the device popup of an open settings window
+  (`refreshDevicesIfOpen`; the popup's values are read again on every load - `popup` takes an autoclosure). (4) `applicationWillTerminate` stops
   the microphone (menu Quit), SIGTERM/SIGINT already did.
 - Not verified with a real microphone yet (no sound may be played at night, and an audio view in
   the installed app would raise the TCC prompt nobody can answer): engine start, device selection,
@@ -353,6 +358,7 @@ with the screen locked and asleep: `not visible`. ⚠️ Open: whether a normall
   or asleep, when `screencapture -l` fails with "could not create image from window".
   ⚠️ `cacheDisplay(in:to:)` was tried first and drops all label text and check marks.
 - `TSD_VERIFY=1` - see Renderer.
+- `TSD_PROFILE=1` - SurfaceLayer logs every 20 presents: cells, page faults, lock/blit/unlock ms, µs per cell.
 - `TSD_FAKE_AUDIO=<bpm>` (only with `TSD_LOG=1`): no microphone, no permission; a deterministic
   `BeatSignal` (decaying 55 Hz burst per beat + quiet noise, 48 kHz stereo, 1024-frame buffers on a
   background queue at real-time pace) goes through the SAME `AudioFeed` (downmix + `bridge.feed`)
@@ -379,13 +385,61 @@ Settings tests: back up the domain (`defaults export io.celox.termstats-desktop 
 Grid 149x44 at 16 pt on both (Retina 20x38 px cells, external 10x19). Load average ~35-45 meanwhile.
 Debug build with TSD_VERIFY=1 costs ~1 s per tick - never measure that one.
 
+## Performance fix (Task 9 fix round, 2026-11-17)
+
+Controller's `sample` of the installed app: 81 of ~123 on-CPU samples in `Blitter.draw`, ~8-9 ms of
+blitting per 2 s tick. Found, in this order:
+
+1. **Page faults on the IOSurfaces, not arithmetic.** `TSD_PROFILE=1` (SurfaceLayer logs per 20
+   presents: cells, page faults, lock/blit/unlock ms, µs per cell) showed 600-900 faults per @2x
+   present and 2.3-4.5 µs per cell, while the same code in the benchmark did 0.3 µs. The hot line was
+   the plain background fill. Cause: under memory pressure (this Mac: ~60 MB free, swap 80 % used,
+   "Pages reactivated" in the hundreds of millions) the surface pages written only every 2 s - in
+   different rows each tick - go to the inactive list, and every next write is a soft fault
+   (~3 µs). A standalone experiment that rewrote the SAME rows every frame did not reproduce it.
+   Fix: `MemoryWiring` - `mlock` the surfaces while the plan runs, `munlock` while stopped
+   (display asleep, locked, paused: hours of sleep must not pin ~50 MB) and before a rebuild drops
+   them; `WallpaperController.setWired(plan.running)` from `AppDelegate.evaluate`, new layers
+   follow; the wiring keeps each IOSurface alive until it is unlocked. Measured: 618-918 -> ~25
+   faults per present, @2x blit 3.2 ms -> 1.4 ms per present. Log line `surfaces wired|unwired`.
+2. **Blitter constant factors** (benchmark): a glyph cell was written twice (background fill, then
+   the glyph) and every glyph pixel was blended with divisions. Now one pass per glyph cell through a
+   256-entry colour table cached per (fg, background pixel, content alpha) (`maxTables` 512, then
+   cleared), full-cover shapes (U+2588, shades) skip the background fill, the shadow is a raw
+   buffer (no exclusivity checks). Benchmark per changed cell: @1x 0.13-0.16 -> 0.09 µs,
+   @2x 0.30-0.34 -> 0.19 µs. Pinned by `BlitGoldenTests`: a plain reference renderer in the test
+   target, random frames (text, bold, braille, all block elements, cell colours, both alphas, padded
+   stride, frame shrinking), full and incremental, byte-identical.
+3. **What is left** (60 s `sample` of the installed app after both fixes): `ts_sample` 146
+   samples, of which the core's process scan (`__proc_info`) 113 - about 0.24 % of a core and inside
+   the pinned Rust core, not this repo; the blitter ~75 samples (~0.12 %). Default settings
+   therefore land at ~0.46 % of a core, not the 0.3 % target - the next lever is the core's
+   process scan (e.g. scanning processes less often than every sample), a termstats change.
+
 ## Measured cost of the installed app (Task 9, 2026-11-17)
 
 `/Applications/termstats Desktop.app` 0.1.0, defaults, both displays, 149x44 @16 pt: `ps -o cputime`
 0.59 s -> 3.00 s from 30 s to 330 s after launch = **0.80 % of a core**, phys_footprint 65 MB, load
 average 12 -> 75 meanwhile. The first installed instance's exit line: 0.76 % over 382 s, 12.4 ms CPU
-per tick (Task 4: 4.2 ms). ⚠️ Not explained yet - heavier load, or something bundle-specific;
-compare bare binary and bundle back to back at similar load before trusting either number.
+per tick (Task 4: 4.2 ms). Explained and fixed in the fix round (above): **after the fix 0.60 s ->
+1.99 s over 300 s = 0.46 % of a core**, phys_footprint 66 MB, ~29 faults per tick (was ~1230), load
+average 20 -> 8.
+
+## Measured cost with the microphone views, after the fix round (2026-11-17, NEW)
+
+Bare release binary, `TSD_FAKE_AUDIO=126`, both displays, 149x44 @16 pt, `ps -o cputime` 30 -> 330 s
+after launch; the installed copy was stopped meanwhile (shared settings domain) and restarted on
+defaults afterwards:
+
+| views | fps | CPU over 300 s | share of a core | load average |
+|---|---|---|---|---|
+| all dashboard + equalizer + level + tempo | 20 | 8.03 s | 2.68 % | 9 -> 3 |
+| equalizer only | 30 | 9.99 s | 3.33 % | 3 -> 6 |
+| equalizer only | 20 | INVALID - the display slept after ~107 s (2141 of ~6600 ticks; the log shows `surfaces unwired` live) | | |
+
+The fix round barely moved the audio cost (0.72 ms per tick at 20 fps; about half the CPU is
+outside the ticks: the debug signal's generation, feeding and the core's analysis). The default
+`audioFPS` stays 20: the equalizer alone at 30 fps is still above 3 %.
 
 ## Measured cost with the microphone views (Task 8, 2026-11-17)
 
@@ -422,6 +476,13 @@ phys_footprint 63-67 MB in every run (peak up to 111 MB once). The `maxrss` the 
 - `sips -c … --cropOffset` cropped from the centre here; use `magick … -crop WxH+X+Y`.
 - Real screenshots carry the process list (private names): crop it off before publishing.
 - GitHub Actions billing blocks this private repo's macOS jobs (see "App bundle").
+- Slow blits with plain fills on top = page faults on surface pages (memory pressure), not maths:
+  check with `TSD_PROFILE=1` (faults per present) before optimising pixel loops.
+- `pkill -x TermstatsDesktop` also stops the installed copy; the settings domain is shared, so an
+  audio-view test with the bare binary must stop the installed app first (it would reload the
+  settings and ask for the microphone) and reset the settings afterwards.
+- A mutation probe that "goes red" through a COMPILE error proves nothing - check that the red
+  comes from a failing test (happened once with an actor-isolation error in a test helper).
 
 ## Constraints
 

@@ -3,7 +3,8 @@
 //
 //   swift Scripts/make_icon.swift <out.iconset>     then: iconutil -c icns <out.iconset>
 //
-// Scripts/build_app.sh runs both when Resources/AppIcon.icns is missing; the .icns is committed.
+// Sources/TermstatsDesktop/Resources/AppIcon.icns is committed; Scripts/build_app.sh runs both
+// steps to draw it again when that file is missing (delete it to regenerate).
 import AppKit
 import CoreGraphics
 

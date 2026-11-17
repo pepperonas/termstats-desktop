@@ -17,7 +17,8 @@ Requires macOS 14 or later on Apple silicon.
 
 ## Install
 
-From a release:
+**No release has been published yet: the workflows have never run on GitHub (Actions billing for
+this private repository) - build from source (below).** Once a release exists:
 
 1. Download `termstats-Desktop-vX.Y.Z-macOS-arm64.zip` from the
    [releases](https://github.com/pepperonas/termstats-desktop/releases) (and, if you like, check
@@ -82,20 +83,28 @@ with a fresh baseline so rates do not spike.
 
 ## Resource use
 
-Measured on a MacBook Pro with two displays, release build, all dashboard views, 2 s interval:
+Measured on a MacBook Pro (Apple silicon) with two displays (Retina @2x and an external @1x),
+release build, grid 149x44 at 16 pt, all dashboard views, 2 s interval, `ps -o cputime` over
+300 s (2026-11-17):
 
 | what | CPU (share of one core) | memory (phys_footprint) |
 |---|---|---|
-| dashboard, 149x44 grid at 16 pt | 0.2-0.3 % | about 60 MB |
-| dashboard + equalizer + level + tempo, 20 fps | 2.5 % | 63-67 MB |
-| equalizer alone, 20 fps | 2.4 % | 63-67 MB |
+| installed app, default settings (dashboard) | 0.46 % | 66 MB |
+| dashboard + equalizer + level + tempo, 20 fps | 2.7 % | 66 MB |
+| equalizer alone, 30 fps | 3.3 % | 65 MB |
+| equalizer alone, 20 fps (earlier measurement) | 2.4 % | 63-67 MB |
 | paused (display asleep, locked) | 0.00 s over 60 s | - |
-| installed app 0.1.0, dashboard, 300 s, load average 12-75 | 0.80 % | 65 MB |
 
-The two dashboard rows differ: the first was measured on the bare binary at load 35-45, the
-second on the installed app under heavier load; the difference has not been investigated yet.
+What it costs: about half is the termstats core reading the machine (mostly the process list,
+once per sample), a quarter writing the changed pixels. An earlier build used 0.8 % at the same
+settings: on a Mac under memory pressure, the picture's memory was paged out between updates and
+every write faulted it back in. The app now keeps that memory resident while the dashboard runs
+and releases it when it pauses.
+
 The microphone figures were measured with a generated test signal fed through the same path as
-the microphone; the installed app with a real microphone has not been measured yet.
+the microphone (no sound involved); the installed app with a real microphone has not been
+measured yet. The audio frame rate stays at 20 by default: at 30 the equalizer costs more than 3 %
+of a core.
 
 ## Microphone and privacy
 
@@ -120,8 +129,10 @@ later under System Settings > Privacy & Security > Microphone.
   Stage Manager, Mission Control, desktop widgets, full-screen spaces, a real sleep/wake and
   lock/unlock cycle (the pause logic was driven with simulated conditions), and the microphone
   views with a real microphone (permission prompt, device choice, unplugging).
-- Launch at Login uses `SMAppService.mainApp`; switching it on from the installed app has not
-  been tried yet.
+- Switching Launch at Login on: it uses `SMAppService.mainApp`, and from the installed app it has
+  not been tried yet (before registering, the status reads "not found").
+- The CI and release workflows on a GitHub runner (Xcode 16): they have never run, so whether the
+  code compiles with Xcode 16's Swift is unchecked (built here with Swift 6.4).
 
 ## Build and test
 
@@ -148,9 +159,11 @@ TERMSTATS_LOCAL=1 TERMSTATS_LOCAL_PATH=../termstats/native Scripts/build_core.sh
 
 ## Releases
 
-The version lives in `VERSION`. A tag `v<VERSION>` builds, tests and publishes
-`termstats-Desktop-v<VERSION>-macOS-arm64.zip` with its `.sha256` (GitHub Actions);
-`Scripts/package_release.sh v<VERSION>` does the same locally into `build/release/`.
+The version lives in `VERSION`. A tag `v<VERSION>` is meant to build, test and publish
+`termstats-Desktop-v<VERSION>-macOS-arm64.zip` with its `.sha256` (GitHub Actions,
+`.github/workflows/release.yml`). **No release has been published yet; the workflows have never
+run on GitHub (billing) - build from source.** `Scripts/package_release.sh v<VERSION>` builds the
+same zip locally into `build/release/`.
 
 ## License
 

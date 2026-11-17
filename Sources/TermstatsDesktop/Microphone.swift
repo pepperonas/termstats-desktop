@@ -130,13 +130,18 @@ final class Microphone {
     }
 
     /// The device list changed (plugged in or out): restart when the device to use is another
-    /// one now, or when there was none. Off, waiting for the permission or without a usage
-    /// description: nothing.
+    /// one now, or when there was none - through the same `RestartBudget` as configuration
+    /// changes (a flapping USB device must not restart the engine in a loop either). Off,
+    /// waiting for the permission or without a usage description: nothing.
     func devicesChanged() {
         guard let uid = activeFor, Self.fakeBPM == nil, Self.hasUsage else { return }
         let connected = AudioDevices.inputs().map(\.uid)
         guard InputDeviceChoice.restart(running: effective, stored: uid, connected: connected, noDevice: noDevice)
         else { return }
+        guard budget.allow(now: ProcessInfo.processInfo.systemUptime) else {
+            outcome("microphone: input devices changed, but \(RestartBudget.limit) restarts within \(Int(RestartBudget.window)) s already - not restarting")
+            return
+        }
         Ticker.note("microphone: input devices changed, restarting")
         stop()
         start(deviceUID: uid)

@@ -30,6 +30,8 @@ final class WallpaperController {
     private(set) var bgAlpha: UInt8 = 230
     private(set) var contentAlpha: UInt8 = 255
     private(set) var displays: [Display] = []
+    /// The surfaces' pages are wired while the dashboard runs (`setWired`), new ones follow.
+    private var wired = false
     private(set) var cols = 0
     private(set) var rows = 0
     /// What the margins were last painted with (theme bg, bgAlpha).
@@ -132,7 +134,7 @@ final class WallpaperController {
 
     /// Closes every window and opens one per chosen screen.
     func rebuild() {
-        for display in displays { display.window.orderOut(nil); display.window.close() }
+        for display in displays { display.window.orderOut(nil); display.window.close(); display.surface.release() }
         displays = []
         marginLook = nil
         let screens = chosenScreens()
@@ -152,6 +154,7 @@ final class WallpaperController {
             }
             surface.bgAlpha = bgAlpha
             surface.contentAlpha = contentAlpha
+            surface.setWired(wired)
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.level = level
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
@@ -235,6 +238,14 @@ final class WallpaperController {
     /// redraws every cell (after a pause); `regions` = what the core draws anew (frames between
     /// samples: only the audio). Returns the cells written.
     @discardableResult
+    /// Wired while the dashboard runs, unwired while it is stopped (display asleep, locked, paused).
+    func setWired(_ on: Bool) {
+        guard on != wired else { return }
+        wired = on
+        for display in displays { display.surface.setWired(on) }
+        Self.note("surfaces \(on ? "wired" : "unwired")")
+    }
+
     func draw(now: Double, force: Bool = false, regions: Regions = .all) -> Int {
         guard cols > 0, rows > 0, let frame = bridge.draw(width: cols, height: rows, now: now, regions: regions) else { return 0 }
         // Margins follow the theme AND the opacity (both can change without a rebuild).

@@ -77,10 +77,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         WallpaperController.note("snapshot \(url.lastPathComponent)")
     }
 
-    /// After a change outside the store (the input device list): only when the window exists.
-    func refreshIfOpen() {
+    /// The input device popup's loader (its list is read again each time).
+    private var deviceLoader: (() -> Void)?
+
+    /// The input device list changed: re-list the device popup only, and only when the window exists.
+    func refreshDevicesIfOpen() {
         guard window != nil else { return }
-        refresh()
+        deviceLoader?()
     }
 
     /// Puts the store's current settings into every control.
@@ -357,6 +360,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
         let device = popup(values(), title: { uid in uid.map { names[$0] ?? $0 } ?? L10n.text(.inputDeviceDefault) },
                            get: { $0.inputDeviceUID }, set: { $0.inputDeviceUID = $1 })
+        deviceLoader = loaders.last   // the popup's own loader, appended by popup()
         return column([
             row(.inputDevice, device),
             note(L10n.text(.audioMicrophoneNote))

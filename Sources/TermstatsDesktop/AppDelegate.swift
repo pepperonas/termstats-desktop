@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         deviceWatcher = AudioDeviceWatcher { [weak self] in
             Ticker.note("audio devices: list changed")
             self?.microphone?.devicesChanged()
-            self?.settingsWindow?.refreshIfOpen()
+            self?.settingsWindow?.refreshDevicesIfOpen()
         }
         // A rebuild (screens changed): occlusion of the new windows is unknown again; re-read it.
         // The new windows get a frame at once unless nobody can see them (resume redraws in full).
@@ -193,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conditions.visibilityKnown = power.value("visibilityKnown", visibility.sawVisible)
         let plan = TickPolicy.plan(conditions, invisibleFor: invisibleFor)
         ticker.apply(plan)
+        controller.setWired(plan.running)
         // The microphone is open exactly while an audio view runs (paused, locked, asleep: closed).
         microphone?.set(wanted: plan.microphone, deviceUID: settings.inputDeviceUID)
 
