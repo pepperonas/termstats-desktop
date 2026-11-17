@@ -102,6 +102,16 @@ public struct GridFrame {
     public let themeBG: UInt32
     public let themeText: UInt32
 
+    public init(width: Int, height: Int, cells: UnsafeBufferPointer<TsCell>, dirtyRows: [Int],
+                themeBG: UInt32, themeText: UInt32) {
+        self.width = width
+        self.height = height
+        self.cells = cells
+        self.dirtyRows = dirtyRows
+        self.themeBG = themeBG
+        self.themeText = themeText
+    }
+
     public func cell(x: Int, y: Int) -> GridCell {
         GridCell(cells[y * width + x])
     }

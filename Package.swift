@@ -8,6 +8,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "DesktopCore", targets: ["DesktopCore"]),
+        .executable(name: "TermstatsDesktop", targets: ["TermstatsDesktop"]),
         .executable(name: "Probe", targets: ["Probe"]),
         .executable(name: "DesktopTests", targets: ["DesktopTests"])
     ],
@@ -21,7 +22,20 @@ let package = Package(
                 .unsafeFlags(["-Lcore/target/release"]),
                 .linkedLibrary("termstats_desktop_core"),
                 .linkedFramework("IOKit"),
-                .linkedFramework("CoreFoundation")
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("CoreText"),
+                .linkedFramework("AppKit")
+            ]
+        ),
+        .executableTarget(
+            name: "TermstatsDesktop",
+            dependencies: ["DesktopCore"],
+            path: "Sources/TermstatsDesktop",
+            exclude: ["Resources/Info.plist"],   // bundled by the app build script, not a SwiftPM resource
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("IOSurface"),
+                .linkedFramework("QuartzCore")
             ]
         ),
         .executableTarget(name: "Probe", dependencies: ["DesktopCore"], path: "Sources/Probe"),
