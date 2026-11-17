@@ -110,7 +110,7 @@ core/                         Rust-Shim, crate-type staticlib, panic=unwind,
                               termstats-native = { git, tag = "v0.12.0" }, Cargo.lock committet
 Sources/DesktopCore/          Settings (Codable-Blob), GridFit (Pixel↔Zellen), GlyphShapes
                               (Braille/Block/Rahmen als Rechtecke), TickPolicy, CoreBridge
-Sources/TermstatsDesktop/     AppDelegate, WallpaperWindow, GridView (eine CALayer je Zeile),
+Sources/TermstatsDesktop/     AppDelegate, WallpaperWindow, SurfaceView (IOSurface + Blitter),
                               StatusItem, SettingsWindow, Microphone, Info.plist
 Scripts/build_app.sh          cargo build → swift build → Bundle → codesign (Muster loupe)
 Scripts/install_app.sh        nach /Applications, feste lokale Identität
@@ -123,10 +123,11 @@ CGWindowLevelForKey(.desktopIconWindow) - 1`, `collectionBehavior = [.canJoinAll
 .stationary, .ignoresCycle, .fullScreenNone]`, `ignoresMouseEvents = true`; Neuaufbau bei
 `didChangeScreenParametersNotification`.
 
-**Malen:** eine `CALayer` je Textzeile, nur geänderte Zeilen neu. Text über
-`CTFontDrawGlyphs` an festen Zellpositionen, gebündelt je Farbe/Fett. Blockelemente,
-Braille und Rahmenlinien werden **selbst als Rechtecke/Pfade gezeichnet** (die
-Systemschrift weicht für Braille auf eine andere Schrift mit anderen Maßen aus).
+**Malen (nach der Probe geändert, siehe `spike/FINDINGS.md`):** je Bildschirm EINE Layer
+mit einer IOSurface als Inhalt; ein eigener Blitter schreibt nur geänderte Zellen hinein.
+Glyphen einmal je Zeichen/Stärke mit CoreText als Alphamaske gerastert und gecacht;
+Blockelemente und Braille als Rechtecke. Der Weg „eine CALayer je Zeile + CoreGraphics“
+kostete in der Probe das Sieben- bis Neunfache.
 
 **Takt:** ein `DispatchSourceTimer` mit Toleranz; ohne Audio im Dashboard-Takt, mit Audio
 30 Hz und `ts_sample` jeden n-ten Tick. Pausen wie oben; beim Aufwachen eine Basis-Messung,
