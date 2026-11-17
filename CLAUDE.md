@@ -379,6 +379,14 @@ Settings tests: back up the domain (`defaults export io.celox.termstats-desktop 
 Grid 149x44 at 16 pt on both (Retina 20x38 px cells, external 10x19). Load average ~35-45 meanwhile.
 Debug build with TSD_VERIFY=1 costs ~1 s per tick - never measure that one.
 
+## Measured cost of the installed app (Task 9, 2026-11-17)
+
+`/Applications/termstats Desktop.app` 0.1.0, defaults, both displays, 149x44 @16 pt: `ps -o cputime`
+0.59 s -> 3.00 s from 30 s to 330 s after launch = **0.80 % of a core**, phys_footprint 65 MB, load
+average 12 -> 75 meanwhile. The first installed instance's exit line: 0.76 % over 382 s, 12.4 ms CPU
+per tick (Task 4: 4.2 ms). ⚠️ Not explained yet - heavier load, or something bundle-specific;
+compare bare binary and bundle back to back at similar load before trusting either number.
+
 ## Measured cost with the microphone views (Task 8, 2026-11-17)
 
 Release build, both displays, grid 149x44 @16 pt, debug signal `TSD_FAKE_AUDIO=126` (the real tap

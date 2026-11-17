@@ -90,7 +90,10 @@ Measured on a MacBook Pro with two displays, release build, all dashboard views,
 | dashboard + equalizer + level + tempo, 20 fps | 2.5 % | 63-67 MB |
 | equalizer alone, 20 fps | 2.4 % | 63-67 MB |
 | paused (display asleep, locked) | 0.00 s over 60 s | - |
+| installed app 0.1.0, dashboard, 300 s, load average 12-75 | 0.80 % | 65 MB |
 
+The two dashboard rows differ: the first was measured on the bare binary at load 35-45, the
+second on the installed app under heavier load; the difference has not been investigated yet.
 The microphone figures were measured with a generated test signal fed through the same path as
 the microphone; the installed app with a real microphone has not been measured yet.
 

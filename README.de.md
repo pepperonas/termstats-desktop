@@ -94,7 +94,10 @@ Gemessen auf einem MacBook Pro mit zwei Bildschirmen, Release-Build, alle Dashbo
 | Dashboard + Equalizer + Pegel + Tempo, 20 fps | 2,5 % | 63–67 MB |
 | Equalizer allein, 20 fps | 2,4 % | 63–67 MB |
 | pausiert (Bildschirm schläft, gesperrt) | 0,00 s in 60 s | – |
+| installierte App 0.1.0, Dashboard, 300 s, Lastdurchschnitt 12–75 | 0,80 % | 65 MB |
 
+Die beiden Dashboard-Zeilen weichen ab: die erste am nackten Binary bei Last 35–45, die zweite an
+der installierten App unter höherer Last; der Unterschied ist noch nicht untersucht.
 Die Mikrofon-Werte stammen aus einem erzeugten Testsignal, das denselben Weg nimmt wie das
 Mikrofon; die installierte App mit echtem Mikrofon ist noch nicht gemessen.
 
