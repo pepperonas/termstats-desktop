@@ -1,0 +1,8 @@
+.build/
+build/
+target/
+*.xcodeproj
+.DS_Store
+.swiftpm/
+*.cred
+*.key
