@@ -200,7 +200,11 @@ with the screen locked and asleep: `not visible`. ⚠️ Open: whether a normall
   `a_gap_of_an_hour_gives_no_rate_spike`: no spike, but a frame right after a pause would show
   the pause's average), one sample period later sample + draw with a FORCED full blit
   (`SurfaceLayer.present(force:)` via `PresentBook`: the surface written now is redrawn in full
-  AND the other surface's next write too - its blitter shadow alone could skip cells), then the
+  AND the other surface's next write too - its blitter shadow alone could skip cells; a FRESH book,
+  i.e. new windows after a rebuild, starts the same way: every row pending, both surfaces forced -
+  the shared core's dirty rows only describe its own last frame. Two independent safeguards: the
+  book's contract and the blitters' unprimed-first-blit rule; the rebuild-path test fails only
+  when both are removed), then the
   timer. The launch path primes, draws once after 0.5 s (even when paused) and arms the timer
   without a baseline.
 - Rebuild (screens changed, geometry setting): the controller drops all old windows before it

@@ -1,3 +1,4 @@
+import CTermstatsCore
 import DesktopCore
 import Foundation
 
@@ -219,6 +220,54 @@ enum TickMachineTests {
         }
 
         t.suite("PresentBook") {
+            t.runTest(name: "a fresh book (new windows after a rebuild): every row of BOTH surfaces, forced") {
+                var p = PresentBook(rows: 3)
+                let first = p.prepare(dirty: [1], force: false, alphasChanged: false, behind: false)
+                try assertEqual(first?.back, 0)
+                try assertEqual(first?.scan, [0, 1, 2])
+                try assertEqual(first?.force, true)
+                p.presented(0)
+                let second = p.prepare(dirty: [1], force: false, alphasChanged: false, behind: false)
+                try assertEqual(second?.back, 1)
+                try assertEqual(second?.scan, [0, 1, 2])
+                try assertEqual(second?.force, true)
+                p.presented(1)
+                let third = p.prepare(dirty: [1], force: false, alphasChanged: false, behind: false)
+                try assertEqual(third?.scan, [1])
+                try assertEqual(third?.force, false)
+            }
+            t.runTest(name: "rebuild path: fresh book + two fresh blitters, frames with one dirty row -> both buffers hold every row") {
+                let metrics = GridMetrics(pointSize: 12, scale: 1)
+                let (cols, rows) = (4, 3)
+                let blitters = [Blitter(metrics: metrics, cols: cols, rows: rows), Blitter(metrics: metrics, cols: cols, rows: rows)]
+                let width = cols * metrics.cellW, height = rows * metrics.cellH
+                var buffers = [[UInt32](repeating: 0, count: width * height), [UInt32](repeating: 0, count: width * height)]
+                // Every cell a full red block: a row that was drawn is red, one left out stays 0.
+                let cells = [TsCell](repeating: TsCell(ch: 0x2588, fg: 0xFF_0000, bg: GridCell.defaultColor, bold: 0, _pad: (0, 0, 0)),
+                                     count: cols * rows)
+                var book = PresentBook(rows: rows)
+                for _ in 0..<2 {
+                    // The shared bridge was not reset by the rebuild: it reports only row 1 as changed.
+                    guard let step = book.prepare(dirty: [1], force: false, alphasChanged: false, behind: false) else {
+                        throw TestFailure(message: "present skipped", file: #file, line: #line)
+                    }
+                    cells.withUnsafeBufferPointer { cellBuf in
+                        let frame = GridFrame(width: cols, height: rows, cells: cellBuf, dirtyRows: [1],
+                                              themeBG: 0x10_2030, themeText: 0xC0_C0C0)
+                        buffers[step.back].withUnsafeMutableBytes { px in
+                            _ = blitters[step.back].blit(frame: frame, rows: step.scan, into: px.baseAddress!,
+                                                         bytesPerRow: width * 4, bgAlpha: 255, contentAlpha: 255, force: step.force)
+                        }
+                    }
+                    book.presented(step.back)
+                }
+                for (i, buffer) in buffers.enumerated() {
+                    for y in 0..<rows {
+                        let row = buffer[(y * metrics.cellH + metrics.cellH / 2) * width ..< (y * metrics.cellH + metrics.cellH / 2 + 1) * width]
+                        try assertTrue(row.allSatisfy { $0 == 0xFF_FF0000 }, "surface \(i) row \(y) not drawn")
+                    }
+                }
+            }
             t.runTest(name: "first present: surface 0, every row") {
                 var p = PresentBook(rows: 3)
                 let step = p.prepare(dirty: [0, 1, 2], force: false, alphasChanged: false, behind: false)
