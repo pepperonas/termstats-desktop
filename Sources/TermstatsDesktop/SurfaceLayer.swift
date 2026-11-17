@@ -63,10 +63,12 @@ final class SurfaceLayer {
         layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
     }
 
-    /// Writes `frame` and shows it. Returns the cells written.
+    /// Writes `frame` and shows it. Returns the cells written. `force` (after a pause): every
+    /// row of both surfaces counts as pending and the blitter redraws every cell.
     @discardableResult
-    func present(frame: GridFrame) -> Int {
+    func present(frame: GridFrame, force: Bool = false) -> Int {
         for i in pending.indices {
+            if force { pending[i] = Array(repeating: true, count: rows); continue }
             for row in frame.dirtyRows where row >= 0 && row < rows { pending[i][row] = true }
         }
         let alphas = (bgAlpha, contentAlpha)
@@ -74,7 +76,7 @@ final class SurfaceLayer {
         let alphasChanged = lastAlphas.map { $0 != alphas } ?? true
         // The surface on screen already shows the previous frame: nothing new, nothing to do
         // (unless a present was skipped, then the screen is behind).
-        if front >= 0 && frame.dirtyRows.isEmpty && !alphasChanged && !behind { return 0 }
+        if !force && front >= 0 && frame.dirtyRows.isEmpty && !alphasChanged && !behind { return 0 }
 
         let back = front < 0 ? 0 : 1 - front
         let surface = surfaces[back]
@@ -91,7 +93,7 @@ final class SurfaceLayer {
         }
         let written = blitters[back].blit(frame: frame, rows: scan, into: surface.baseAddress,
                                           bytesPerRow: surface.bytesPerRow, bgAlpha: bgAlpha,
-                                          contentAlpha: contentAlpha, force: false)
+                                          contentAlpha: contentAlpha, force: force)
         if let verify { check(surface, frame: frame, against: verify) }
         surface.unlock(options: [], seed: nil)
         pending[back] = Array(repeating: false, count: rows)

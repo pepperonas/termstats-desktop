@@ -35,8 +35,17 @@ final class WallpaperController {
     /// What the margins were last painted with (theme bg, bgAlpha).
     private var marginLook: (UInt32, UInt8)?
     private var screenObserver: NSObjectProtocol?
+    private var occlusionObserver: NSObjectProtocol?
     /// Called after a rebuild so the owner can draw at once instead of waiting for the next tick.
     var onRebuild: (() -> Void)?
+    /// Called when any of the windows' occlusion state changes.
+    var onVisibilityChange: (() -> Void)?
+
+    /// Whether macOS says any of the windows is (partly) visible. ⚠️ Unreliable (spike): it said
+    /// "visible" on fully covered displays - the tick policy stops only after a grace period.
+    var anyWindowVisible: Bool {
+        displays.contains { $0.window.occlusionState.contains(.visible) }
+    }
 
     init(bridge: CoreBridge, settings: Settings) {
         self.bridge = bridge
@@ -51,6 +60,15 @@ final class WallpaperController {
                 Self.note("screens changed: rebuilding")
                 self.rebuild()
                 self.onRebuild?()
+            }
+        }
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let window = note.object as? NSWindow
+            MainActor.assumeIsolated {
+                guard let self, let window, self.displays.contains(where: { $0.window === window }) else { return }
+                self.onVisibilityChange?()
             }
         }
     }
@@ -212,9 +230,11 @@ final class WallpaperController {
         }
     }
 
-    /// Draws the dashboard once and presents it on every display. Returns the cells written.
+    /// Draws the dashboard once and presents it on every CURRENT display (a rebuild drops the
+    /// windows of removed screens first, so their surfaces are never written again). `force`
+    /// redraws every cell (after a pause). Returns the cells written.
     @discardableResult
-    func draw(now: Double) -> Int {
+    func draw(now: Double, force: Bool = false) -> Int {
         guard cols > 0, rows > 0, let frame = bridge.draw(width: cols, height: rows, now: now) else { return 0 }
         // Margins follow the theme AND the opacity (both can change without a rebuild).
         if marginLook.map({ $0 != (frame.themeBG, bgAlpha) }) ?? true {
@@ -225,7 +245,7 @@ final class WallpaperController {
             for display in displays { for margin in display.margins { margin.backgroundColor = color } }
         }
         var written = 0
-        for display in displays { written += display.surface.present(frame: frame) }
+        for display in displays { written += display.surface.present(frame: frame, force: force) }
         return written
     }
 }

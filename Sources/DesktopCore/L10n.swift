@@ -22,7 +22,7 @@ public enum L10n {
         case anchorTopLeft, anchorTop, anchorTopRight, anchorLeft, anchorCenter, anchorRight
         case anchorBottomLeft, anchorBottom, anchorBottomRight
         // Performance tab
-        case interval, paused, pauseOnBattery, notActiveYet, audioFPS
+        case interval, paused, pauseOnBattery, audioFPS
         // Audio tab
         case inputDevice, inputDeviceDefault
     }
@@ -83,7 +83,6 @@ public enum L10n {
         .interval: ("Update every", "Aktualisieren alle"),
         .paused: ("Paused", "Pausiert"),
         .pauseOnBattery: ("Pause on battery", "Im Akkubetrieb pausieren"),
-        .notActiveYet: ("not active yet", "noch nicht aktiv"),
         .audioFPS: ("Audio frames per second", "Audio-Bilder pro Sekunde"),
         .inputDevice: ("Input device", "Eingabegerät"),
         .inputDeviceDefault: ("System default", "Systemstandard")

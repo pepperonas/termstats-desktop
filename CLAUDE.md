@@ -10,9 +10,10 @@ desktop background. The dashboard is sampled and rendered into a cell grid by th
 Swift 6 language mode, macOS 14+, arm64). Private repo `pepperonas/termstats-desktop`.
 Design and plan: `docs/superpowers/{specs,plans}/`. `.superpowers/` holds per-task working notes and is not committed.
 
-Status (Task 5 of 9): the dashboard runs on the desktop of every (chosen) display, configurable
-through a menu-bar item and a settings window; changes apply live. Bare binary still; tick
-policy with automatic pauses, bundling and audio follow.
+Status (Task 7 of 9): the dashboard runs on the desktop of every (chosen) display, configurable
+through a menu-bar item and a settings window; changes apply live; a tick policy pauses it on
+display sleep, lock, session switch, battery (opt-in) and invisible windows. Bare binary still;
+bundling and audio follow.
 
 ## Layout
 
@@ -26,9 +27,12 @@ Sources/CTermstatsCore/    C module: include/termstats_core.h (VERBATIM copy), m
 Sources/DesktopCore/       CoreBridge.swift: CoreOptions, GridCell, GridFrame, CoreBridge
                            Settings (one Codable blob, Anchor + placement maths), SettingsStore
                            (the single source of truth), L10n (EN/DE table)
+                           TickPolicy (pure: conditions -> plan: running, frame period, sample stride, mic)
                            GridMetrics (font size -> whole-pixel cell, fit), GlyphAtlas (alpha masks),
                            Blitter (GridFrame -> BGRA premultiplied pixels, changed cells only)
-Sources/TermstatsDesktop/  the app: main, AppDelegate (timer at settings.interval, applies settings),
+Sources/TermstatsDesktop/  the app: main, AppDelegate (gathers conditions, evaluates the policy, applies settings),
+                           Ticker (one DispatchSourceTimer by the plan; pause/resume), PowerState
+                           (system notifications -> conditions, debug overrides),
                            WallpaperController (windows, apply), SurfaceLayer (two IOSurfaces + one
                            Blitter each), StatusItemController (menu), SettingsWindowController
                            (five tabs, plain AppKit); Resources/Info.plist
@@ -128,10 +132,9 @@ the test go red, restore) - a test never seen failing is no guarantee.
 - Apply: the store saves, the AppDelegate posts `Settings.didChange` and calls `apply(old:new:)`,
   which calls `WallpaperController.apply` (core options; unknown theme ->
   default; opacities into every surface; windows rebuilt ONLY when `geometryDiffers` - font size,
-  anchor, inset, max columns/rows, displays), restarts the timer on a new interval, stops it on
-  `paused` (windows keep the last frame; resuming takes a fresh baseline sample first), then
-  redraws without sampling. ⚠️ The core reads `loadavg()` at draw time, so a redraw while paused
-  can show a new load average - the timer is stopped all the same (check the exit line's ticks).
+  anchor, inset, max columns/rows, displays), redraws without sampling, then re-evaluates the
+  tick policy (see "Ticks and pauses"). ⚠️ The core reads `loadavg()` at draw time, so a redraw
+  while paused can show a new load average - the timer is stopped all the same.
 - Opacities become alphas through `Settings.alpha` (clamped, NaN = 0, never traps). The bridge
   is created once at launch, a second time with theme "default" only if the first is refused.
 - Placement: `Anchor.origin(in: visibleFrame, ...)` - inset points from the anchored edges, a
@@ -145,11 +148,68 @@ the test go red, restore) - a test never seen failing is no guarantee.
   re-read the blob (and refresh an open settings window). `Scripts/setting.sh '{"theme":"nord"}'`
   merges a fragment and posts it (JXA `NSDistributedNotificationCenter`); `--show`, `--reset`.
 - Not wired yet, shown disabled with a note: the audio views, audio fps and input device ("available
-  with the audio core"), pause on battery ("not active yet", Task 7).
+  with the audio core"). Pause on battery is live since Task 7.
 - Launch at Login uses `SMAppService.mainApp`; as a bare binary the item is disabled with
   "(needs the installed app)" and `register()` is never called.
 - `L10n`: EN/DE table, German when the first preferred language starts with "de"
   (`-AppleLanguages '(de)'` to try); a test requires every key in both languages.
+
+## Ticks and pauses (Task 7)
+
+`TickPolicy.plan(conditions, invisibleFor:)` (DesktopCore, pure; `invisibleFor` = seconds the
+windows have been reported invisible, the app keeps that clock). First matching row wins and is
+the `reason`:
+
+| condition | plan |
+|---|---|
+| `userPaused` (settings.paused) | stopped, `paused` |
+| `displayAsleep` | stopped, `display asleep` |
+| `!sessionActive` (another user switched in) | stopped, `session inactive` |
+| `screenLocked` | stopped, `locked` |
+| `pauseOnBattery && onBattery` | stopped, `on battery` |
+| `!anyWindowVisible` for >= 10 s (`invisibleGrace`) | stopped, `not visible` |
+| otherwise | running, `ok` |
+
+Cadence (settings clamped first): no audio view -> frame = interval, sampleEvery 1; any audio
+view (equalizer/bpm/level) -> frame = 1/audioFPS, sampleEvery = round(interval * fps) (>= 5
+through the clamps); low power -> interval x2, fps / 2 but never below 10. `microphone =
+running && audio view` - computed and logged; nothing opens a microphone yet (ABI 1).
+
+- `Ticker`: one `DispatchSourceTimer` on the main queue, leeway 10 % of the frame period,
+  re-armed only when running/frame/sampleEvery change (a new reason alone does nothing). Stop =
+  cancel (windows keep their last frame). Resume after a stop: one `sample` WITHOUT drawing (new
+  baseline - the core averages rates over the gap since the previous sample, pinned by its test
+  `a_gap_of_an_hour_gives_no_rate_spike`: no spike, but a frame right after a pause would show
+  the pause's average), one sample period later sample + draw with a FORCED full blit
+  (`SurfaceLayer.present(force:)`: all rows of both surfaces pending, blitter `force`), then the
+  timer. The launch path primes, draws once after 0.5 s (even when paused) and arms the timer
+  without a baseline.
+- Rebuild (screens changed, geometry setting): the controller drops all old windows before it
+  opens new ones, and `draw` only iterates current displays - a removed display's surface is
+  never written again. The new windows get a frame at once (redraw, also while paused); resume
+  forces a full blit anyway (seen: 23084 cells = 199x58x2 after a font change during a pause).
+- Conditions (`PowerState`, notifications only, no polling): `NSWorkspace.screensDidSleep/Wake`,
+  `sessionDidResignActive/BecomeActive`; distributed `com.apple.screenIsLocked/Unlocked`;
+  `NSProcessInfoPowerStateDidChange` (low power); `IOPSNotificationCreateRunLoopSource` (the
+  source is read with `IOPSCopyPowerSourcesInfo` only when it fires); `NSWindow.didChangeOcclusionState`
+  for our windows (WallpaperController). At launch: lock from `CGSessionCopyCurrentDictionary()`
+  `CGSSessionScreenIsLocked` (present only while locked), session from `kCGSSessionOnConsoleKey`,
+  display from `CGDisplayIsAsleep(main)`. While invisible within the grace period a one-shot
+  re-evaluation is scheduled for when it ends (measured 10.55 s).
+- Log: every plan change one line, category `ticker`:
+  `plan: running=<bool> frame=<s> sampleEvery=<n> mic=<bool> reason=<why>`, plus
+  `paused: <why>`, `resumed: baseline sample ...`, `resume: sample + forced full blit, N cells`.
+- Debug hook (only with `TSD_LOG=1`): `TSD_FAKE_CONDITIONS='<json>'` at launch, and the distributed
+  notification `io.celox.termstats-desktop.debug-conditions` whose OBJECT is a JSON string
+  (`{"displayAsleep":false,"screenLocked":false,"anyWindowVisible":true}`; keys displayAsleep,
+  sessionActive, screenLocked, onBattery, lowPower, anyWindowVisible; each post replaces the
+  overrides, `{}` clears). Post it with JXA
+  `$.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately(name, $('<json>'), $(), true)`.
+  This drives the real Ticker through pause/resume without `pmset`, locking or waking the Mac.
+- Measured 2026-11-17 (release, both displays, `ps -o cputime=` deltas, load ~40): really
+  paused (display asleep + locked) 0.00 s over 60 s; running at 2 s, 149x44 @16 pt 0.19 s / 60 s
+  = 0.32 %, 199x58 @12 pt 0.11 s / 60 s = 0.18 %; equalizer cadence (30 fps, ABI 1 draws only,
+  mostly unchanged frames) 0.28 s / 30 s = 0.93 % of a core.
 
 ## Debug environment
 

@@ -35,6 +35,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("IOSurface"),
+                .linkedFramework("IOKit"),
                 .linkedFramework("QuartzCore")
             ]
         ),
