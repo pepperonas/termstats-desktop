@@ -140,6 +140,8 @@ sobald ihr Menü oder das Einstellungsfenster geöffnet wird oder nach dem Entsp
 
 ## Grenzen und was noch niemand geprüft hat
 
+Die vollständige Liste der offenen Punkte, auch der in den Prüfungen zurückgestellten, steht in [`docs/OPEN.md`](docs/OPEN.md).
+
 - Ad hoc signiert und nicht notarisiert (siehe oben).
 - Nur Apple Silicon, macOS 14 oder neuer.
 - Von einem Menschen ist noch nichts geprüft. Der Agent, der die App gebaut hat, hat nur

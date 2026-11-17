@@ -136,6 +136,8 @@ its menu or settings window is opened, or after an unlock.
 
 ## Known limits and what has not been checked yet
 
+The full list of open items, including what the reviews set aside, is in [`docs/OPEN.md`](docs/OPEN.md).
+
 - Ad-hoc signed and not notarised (see above).
 - Apple silicon only; macOS 14 or later.
 - Nothing has been checked by a person yet. The agent that built the app looked at window

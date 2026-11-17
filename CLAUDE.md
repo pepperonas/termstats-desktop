@@ -8,7 +8,7 @@ termstats-desktop draws the termstats dashboard (github.com/pepperonas/termstats
 desktop background. The dashboard is sampled and rendered into a cell grid by the Rust core
 `termstats-native` through a C ABI; this repo is the Swift side (SwiftPM only, no Xcode project,
 Swift 6 language mode, macOS 14+, arm64). Private repo `pepperonas/termstats-desktop`.
-Design and plan: `docs/superpowers/{specs,plans}/`. `.superpowers/` holds per-task working notes and is not committed.
+Design and plan: `docs/superpowers/{specs,plans}/`; open items: `docs/OPEN.md`.
 
 Status (all nine tasks done, v0.1.0): the dashboard runs on the desktop of every (chosen) display,
 configurable through a menu-bar item and a settings window; changes apply live; a tick policy
@@ -16,6 +16,16 @@ pauses it on display sleep, lock, session switch, battery (opt-in) and invisible
 microphone screens (equalizer, level, tempo) run from the audio core (ABI 2). Shipped as
 `termstats Desktop.app` (bundle id `io.celox.termstats-desktop`, ad-hoc signed), installed on
 this Mac in `/Applications` and left running with default settings since 2026-11-17.
+
+**Where things stand (2026-11-17, after the final review):** 209 tests (`swift run DesktopTests`),
+core pinned to termstats `v0.12.0` (ABI 2), tag `v0.1.0` on main. **Read `docs/OPEN.md` before
+changing anything**: CI and the release workflow have never run (GitHub billing refuses the jobs on
+this private repo), nothing was checked by a person (menu, settings window, display changes, real
+sleep/lock, Stage Manager and friends), and the real microphone path has never run - only a
+generated signal through the same feed. Measured: dashboard 0.46 % of a core installed (0.00 s
+per minute while paused), audio views 2.3-3.7 %, 66 MB of which ~50 MB wired. The build's working
+notes (`.superpowers/`) were deleted after the final review; the review ledger's open and deferred
+items live in `docs/OPEN.md`, the history is in git.
 
 ## Layout
 
