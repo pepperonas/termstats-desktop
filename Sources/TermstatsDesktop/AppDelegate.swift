@@ -23,8 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var power: PowerState?
     /// Set after the launch frame: before it, no plan is applied.
     private var launched = false
-    /// When `anyWindowVisible` last went false (nil while visible).
-    private var invisibleSince: Double?
+    /// The "not visible" rule's clock and whether `.visible` was seen since the last rebuild.
+    private var visibility = VisibilityClock()
+    /// The last occlusion macOS reported (logged on change).
+    private var lastReportedVisible: Bool?
     private var graceCheck: DispatchWorkItem?
     private var signals: [DispatchSourceSignal] = []
     private var reloadObserver: NSObjectProtocol?
@@ -53,9 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             draw: { [weak controller] now, force in controller?.draw(now: now, force: force) ?? 0 },
                             now: { Self.now() })
         self.ticker = ticker
-        // A rebuild (screens changed) gets a frame at once, even while paused: the new windows
-        // must not stay empty until the next resume (which forces a full blit anyway).
-        controller.onRebuild = { [weak self] in self?.redraw(); self?.evaluate() }
+        // A rebuild (screens changed): occlusion of the new windows is unknown again; re-read it.
+        // The new windows get a frame at once unless nobody can see them (resume redraws in full).
+        controller.onRebuild = { [weak self] in self?.rebuilt() }
         controller.onVisibilityChange = { [weak self] in self?.evaluate() }
         let power = PowerState()
         power.onChange = { [weak self] in self?.evaluate() }
@@ -113,9 +115,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Called by the store after every change (it has already saved a change from the app).
     private func apply(old: Settings, new: Settings) {
+        let rebuilds = new.geometryDiffers(from: old)
         controller?.apply(new)
+        if rebuilds { visibility.rebuilt() }
+        evaluate()   // first: a change while asleep/locked must not draw; resume blits in full
         redraw()
+    }
+
+    private func rebuilt() {
+        visibility.rebuilt()
         evaluate()
+        redraw()
     }
 
     private func openSettings(tab: Int? = nil) {
@@ -127,29 +137,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Ticks
 
-    /// Gathers the conditions, asks the policy, hands the plan to the ticker. Called on every
-    /// change of a condition; while windows are invisible but within the grace period, once more
-    /// when the grace period ends.
+    /// Gathers the conditions (re-reading the windows' occlusion), asks the policy, hands the
+    /// plan to the ticker. Called on every condition change, settings change and rebuild; while
+    /// windows are invisible within the grace period, once more when the grace period ends.
     private func evaluate() {
         guard launched, let ticker, let power, let controller else { return }
         let now = Self.now()
-        let visible = power.value("anyWindowVisible", controller.anyWindowVisible)
-        if visible { invisibleSince = nil } else if invisibleSince == nil { invisibleSince = now }
-        let invisibleFor = invisibleSince.map { now - $0 } ?? 0
-        let conditions = TickPolicy.Conditions(
-            userPaused: settings.paused, anyWindowVisible: visible,
+        let reported = controller.anyWindowVisible
+        if reported != lastReportedVisible {
+            lastReportedVisible = reported
+            Ticker.note("occlusion: \(reported ? "visible" : "not visible") (\(controller.displays.count) windows)")
+        }
+        let visible = power.value("anyWindowVisible", reported)
+        var conditions = TickPolicy.Conditions(
+            userPaused: settings.paused, anyWindowVisible: visible, visibilityKnown: false,
             displayAsleep: power.value("displayAsleep", power.displayAsleep),
             sessionActive: power.value("sessionActive", power.sessionActive),
             screenLocked: power.value("screenLocked", power.screenLocked),
             onBattery: power.value("onBattery", power.onBattery),
             lowPower: power.value("lowPower", power.lowPower),
             settings: settings)
+        let blocked = TickPolicy.blocked(conditions) != nil
+        let invisibleFor = visibility.update(visible: visible, blocked: blocked, now: now)
+        conditions.visibilityKnown = power.value("visibilityKnown", visibility.sawVisible)
         ticker.apply(TickPolicy.plan(conditions, invisibleFor: invisibleFor))
 
         graceCheck?.cancel()
         graceCheck = nil
         let remaining = TickPolicy.invisibleRemaining(invisibleFor: invisibleFor)
-        if !visible && remaining > 0 {
+        if !visible && !blocked && conditions.visibilityKnown && settings.pauseWhenHidden && remaining > 0 {
             let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.evaluate() } }
             graceCheck = work
             DispatchQueue.main.asyncAfter(deadline: .now() + remaining + 0.05, execute: work)
@@ -157,9 +173,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Draw without sampling (after a rebuild or a settings change: no waiting for the next tick).
+    /// Not while nobody can see the screen, and not during a resume (its baseline sample spans
+    /// the pause; the resume's forced blit follows).
     private func redraw() {
-        guard let controller, let ticker, ticker.ticks > 0 else { return }
-        _ = controller.draw(now: Self.now())
+        guard let controller, let ticker, ticker.ticks > 0, let plan = ticker.plan else { return }
+        let allowed = ticker.state == .running || (!plan.running && plan.mayRedraw)
+        guard allowed else { Ticker.note("redraw skipped: \(plan.running ? "resuming" : plan.reason)"); return }
+        let cells = controller.draw(now: Self.now())
+        Ticker.note("redraw: \(cells) cells")
     }
 
     // MARK: Exit

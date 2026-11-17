@@ -13,6 +13,9 @@ public enum TickPolicy {
     public struct Conditions: Equatable, Sendable {
         public var userPaused: Bool
         public var anyWindowVisible: Bool
+        /// `.visible` was reported at least once since the windows were (re)built. Until then a
+        /// "not visible" report is not trusted (it can be wrong for desktop-level windows).
+        public var visibilityKnown: Bool
         public var displayAsleep: Bool
         public var sessionActive: Bool
         public var screenLocked: Bool
@@ -20,10 +23,11 @@ public enum TickPolicy {
         public var lowPower: Bool
         public var settings: Settings
 
-        public init(userPaused: Bool, anyWindowVisible: Bool, displayAsleep: Bool, sessionActive: Bool,
-                    screenLocked: Bool, onBattery: Bool, lowPower: Bool, settings: Settings) {
+        public init(userPaused: Bool, anyWindowVisible: Bool, visibilityKnown: Bool, displayAsleep: Bool,
+                    sessionActive: Bool, screenLocked: Bool, onBattery: Bool, lowPower: Bool, settings: Settings) {
             self.userPaused = userPaused
             self.anyWindowVisible = anyWindowVisible
+            self.visibilityKnown = visibilityKnown
             self.displayAsleep = displayAsleep
             self.sessionActive = sessionActive
             self.screenLocked = screenLocked
@@ -43,6 +47,20 @@ public enum TickPolicy {
         /// The condition that stopped it, or "ok".
         public var reason: String
 
+        public init(running: Bool, framePeriod: Double, sampleEvery: Int, microphone: Bool, reason: String) {
+            self.running = running
+            self.framePeriod = framePeriod
+            self.sampleEvery = sampleEvery
+            self.microphone = microphone
+            self.reason = reason
+        }
+
+        /// Whether a one-off redraw (settings change, rebuild) makes sense: not while nobody can
+        /// see the screen (display asleep, locked, another session) - resume redraws in full anyway.
+        public var mayRedraw: Bool {
+            running || !TickPolicy.unseen.contains(reason)
+        }
+
         /// Seconds between samples.
         public var samplePeriod: Double { framePeriod * Double(sampleEvery) }
 
@@ -57,16 +75,27 @@ public enum TickPolicy {
         }
     }
 
+    /// Stop reasons under which nobody sees the screen.
+    static let unseen: Set<String> = ["display asleep", "session inactive", "locked"]
+
+    /// The stop reason other than visibility, nil when none applies.
+    public static func blocked(_ c: Conditions) -> String? {
+        if c.userPaused { return "paused" }
+        if c.displayAsleep { return "display asleep" }
+        if !c.sessionActive { return "session inactive" }
+        if c.screenLocked { return "locked" }
+        if c.settings.pauseOnBattery && c.onBattery { return "on battery" }
+        return nil
+    }
+
     /// `invisibleFor`: seconds `anyWindowVisible` has been false (0 while visible).
     public static func plan(_ c: Conditions, invisibleFor: Double) -> Plan {
         let s = c.settings.clamped()
         let stop: String?
-        if c.userPaused { stop = "paused" }
-        else if c.displayAsleep { stop = "display asleep" }
-        else if !c.sessionActive { stop = "session inactive" }
-        else if c.screenLocked { stop = "locked" }
-        else if s.pauseOnBattery && c.onBattery { stop = "on battery" }
-        else if !c.anyWindowVisible && invisibleFor >= invisibleGrace { stop = "not visible" }
+        if let reason = blocked(c) { stop = reason }
+        else if s.pauseWhenHidden && c.visibilityKnown && !c.anyWindowVisible && invisibleFor >= invisibleGrace {
+            stop = "not visible"
+        }
         else { stop = nil }
 
         let audio = s.equalizer || s.bpm || s.level

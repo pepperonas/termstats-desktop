@@ -335,6 +335,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             row(.interval, interval),
             checkbox(.paused, \.paused),
             checkbox(.pauseOnBattery, \.pauseOnBattery),
+            checkbox(.pauseWhenHidden, \.pauseWhenHidden),
             row(.audioFPS, fps, fpsValue),
             note(L10n.text(.audioCoreMissing))
         ])

@@ -91,6 +91,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var interval = 2.0
     public var audioFPS = 30
     public var pauseOnBattery = false
+    /// Pause while macOS reports every wallpaper window covered (after a grace period).
+    public var pauseWhenHidden = true
     /// Display UUID strings (`CGDisplayCreateUUIDFromDisplayID`); empty = every display.
     public var displayIDs: [String] = []
     public var inputDeviceUID: String? = nil
@@ -117,7 +119,7 @@ public struct Settings: Codable, Equatable, Sendable {
         case showHeader, showClock, showVersion, showBrand
         case theme, compact, noBorder, fontSize, backgroundOpacity, contentOpacity
         case anchor, inset, maxColumns, maxRows
-        case interval, audioFPS, pauseOnBattery, displayIDs, inputDeviceUID, paused
+        case interval, audioFPS, pauseOnBattery, pauseWhenHidden, displayIDs, inputDeviceUID, paused
     }
 
     public init(from decoder: Decoder) throws {
@@ -153,6 +155,7 @@ public struct Settings: Codable, Equatable, Sendable {
         interval = get(.interval, d.interval)
         audioFPS = get(.audioFPS, d.audioFPS)
         pauseOnBattery = get(.pauseOnBattery, d.pauseOnBattery)
+        pauseWhenHidden = get(.pauseWhenHidden, d.pauseWhenHidden)
         displayIDs = get(.displayIDs, d.displayIDs)
         inputDeviceUID = get(.inputDeviceUID, d.inputDeviceUID)
         paused = get(.paused, d.paused)

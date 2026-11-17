@@ -28,10 +28,12 @@ Sources/DesktopCore/       CoreBridge.swift: CoreOptions, GridCell, GridFrame, C
                            Settings (one Codable blob, Anchor + placement maths), SettingsStore
                            (the single source of truth), L10n (EN/DE table)
                            TickPolicy (pure: conditions -> plan: running, frame period, sample stride, mic)
+                           TickMachine (the ticker's state machine, injected TickScheduler), VisibilityClock,
+                           SystemState (display/session/lock with re-reads), PresentBook (two-surface bookkeeping)
                            GridMetrics (font size -> whole-pixel cell, fit), GlyphAtlas (alpha masks),
                            Blitter (GridFrame -> BGRA premultiplied pixels, changed cells only)
 Sources/TermstatsDesktop/  the app: main, AppDelegate (gathers conditions, evaluates the policy, applies settings),
-                           Ticker (one DispatchSourceTimer by the plan; pause/resume), PowerState
+                           Ticker (thin shell: main-queue scheduler, clock, CPU time, log), PowerState
                            (system notifications -> conditions, debug overrides),
                            WallpaperController (windows, apply), SurfaceLayer (two IOSurfaces + one
                            Blitter each), StatusItemController (menu), SettingsWindowController
@@ -167,7 +169,7 @@ the `reason`:
 | `!sessionActive` (another user switched in) | stopped, `session inactive` |
 | `screenLocked` | stopped, `locked` |
 | `pauseOnBattery && onBattery` | stopped, `on battery` |
-| `!anyWindowVisible` for >= 10 s (`invisibleGrace`) | stopped, `not visible` |
+| `pauseWhenHidden && visibilityKnown && !anyWindowVisible` for >= 10 s (`invisibleGrace`) | stopped, `not visible` |
 | otherwise | running, `ok` |
 
 Cadence (settings clamped first): no audio view -> frame = interval, sampleEvery 1; any audio
@@ -175,13 +177,30 @@ view (equalizer/bpm/level) -> frame = 1/audioFPS, sampleEvery = round(interval *
 through the clamps); low power -> interval x2, fps / 2 but never below 10. `microphone =
 running && audio view` - computed and logged; nothing opens a microphone yet (ABI 1).
 
-- `Ticker`: one `DispatchSourceTimer` on the main queue, leeway 10 % of the frame period,
+The "not visible" rule (fix round 1, after review): a wrong "not visible" report used to stop the
+wallpaper for good. Now (a) it applies only after `.visible` was observed at least once since the
+windows were (re)built (`VisibilityClock.sawVisible` -> `Conditions.visibilityKnown`); (b) occlusion
+is re-read on every evaluation, and evaluations run on space change, wake, session active, unlock
+and after every rebuild; (c) the setting `pauseWhenHidden` (default on, Performance tab) switches
+the rule off. The invisibility clock counts only while no other stop reason holds, so the 10 s
+grace after a wake/unlock is real. `TickPolicy.blocked(c)` = the stop reason other than visibility.
+`Plan.mayRedraw`: a one-off redraw (settings change, rebuild) happens while running, or stopped for
+`paused` / `on battery` / `not visible` - never while `display asleep` / `locked` / `session
+inactive` (resume blits in full), and never during a resume wait (its baseline spans the pause).
+`AppDelegate.apply` evaluates first, then redraws (logged: `redraw: N cells` / `redraw skipped: <why>`).
+Occlusion as macOS reports it is logged on change (`occlusion: visible|not visible`). Seen so far only
+with the screen locked and asleep: `not visible`. ⚠️ Open: whether a normally used desktop reports
+`.visible` for these windows at all - if it never does, the rule simply never applies (by design).
+
+- `TickMachine` (DesktopCore, unit-tested with a fake scheduler; `Ticker` is its shell): one
+  `DispatchSourceTimer` on the main queue, leeway 10 % of the frame period,
   re-armed only when running/frame/sampleEvery change (a new reason alone does nothing). Stop =
   cancel (windows keep their last frame). Resume after a stop: one `sample` WITHOUT drawing (new
   baseline - the core averages rates over the gap since the previous sample, pinned by its test
   `a_gap_of_an_hour_gives_no_rate_spike`: no spike, but a frame right after a pause would show
   the pause's average), one sample period later sample + draw with a FORCED full blit
-  (`SurfaceLayer.present(force:)`: all rows of both surfaces pending, blitter `force`), then the
+  (`SurfaceLayer.present(force:)` via `PresentBook`: the surface written now is redrawn in full
+  AND the other surface's next write too - its blitter shadow alone could skip cells), then the
   timer. The launch path primes, draws once after 0.5 s (even when paused) and arms the timer
   without a baseline.
 - Rebuild (screens changed, geometry setting): the controller drops all old windows before it
@@ -189,7 +208,11 @@ running && audio view` - computed and logged; nothing opens a microphone yet (AB
   never written again. The new windows get a frame at once (redraw, also while paused); resume
   forces a full blit anyway (seen: 23084 cells = 199x58x2 after a font change during a pause).
 - Conditions (`PowerState`, notifications only, no polling): `NSWorkspace.screensDidSleep/Wake`,
-  `sessionDidResignActive/BecomeActive`; distributed `com.apple.screenIsLocked/Unlocked`;
+  `sessionDidResignActive/BecomeActive`, `activeSpaceDidChange`; distributed
+  `com.apple.screenIsLocked/Unlocked`. `SystemState`: a stop edge sets its field; wake, session
+  active, unlock and space change re-read ALL three (`CGDisplayIsAsleep(main)`,
+  `CGSessionCopyCurrentDictionary`), the event's own field keeping the edge's value - a missed
+  `screenIsUnlocked`/`screensDidWake`/`sessionDidBecomeActive` heals at the next such event;
   `NSProcessInfoPowerStateDidChange` (low power); `IOPSNotificationCreateRunLoopSource` (the
   source is read with `IOPSCopyPowerSourcesInfo` only when it fires); `NSWindow.didChangeOcclusionState`
   for our windows (WallpaperController). At launch: lock from `CGSessionCopyCurrentDictionary()`
@@ -202,7 +225,7 @@ running && audio view` - computed and logged; nothing opens a microphone yet (AB
 - Debug hook (only with `TSD_LOG=1`): `TSD_FAKE_CONDITIONS='<json>'` at launch, and the distributed
   notification `io.celox.termstats-desktop.debug-conditions` whose OBJECT is a JSON string
   (`{"displayAsleep":false,"screenLocked":false,"anyWindowVisible":true}`; keys displayAsleep,
-  sessionActive, screenLocked, onBattery, lowPower, anyWindowVisible; each post replaces the
+  sessionActive, screenLocked, onBattery, lowPower, anyWindowVisible, visibilityKnown; each post replaces the
   overrides, `{}` clears). Post it with JXA
   `$.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately(name, $('<json>'), $(), true)`.
   This drives the real Ticker through pause/resume without `pmset`, locking or waking the Mac.

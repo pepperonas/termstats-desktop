@@ -39,6 +39,14 @@ enum SettingsTests {
                 try assertEqual(s.displayIDs, [])
                 try assertTrue(s.inputDeviceUID == nil)
             }
+            t.runTest(name: "pauseWhenHidden: on by default, kept in a partial blob, read when stored, default on a wrong type") {
+                try assertTrue(Settings().pauseWhenHidden)
+                try assertTrue(Settings.decode(Data(#"{"theme":"nord"}"#.utf8)).pauseWhenHidden)
+                try assertFalse(Settings.decode(Data(#"{"pauseWhenHidden":false}"#.utf8)).pauseWhenHidden)
+                try assertTrue(Settings.decode(Data(#"{"pauseWhenHidden":"no"}"#.utf8)).pauseWhenHidden)
+                var s = Settings(); s.pauseWhenHidden = false
+                try assertFalse(Settings.decode(try JSONEncoder().encode(s)).pauseWhenHidden, "round trip")
+            }
             t.runTest(name: "a blob with only a theme keeps every other default") {
                 var expected = Settings()
                 expected.theme = "nord"

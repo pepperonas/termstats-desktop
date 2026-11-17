@@ -22,8 +22,8 @@ final class SurfaceLayer {
 
     private var surfaces: [IOSurface] = []
     private var blitters: [Blitter] = []
-    private var pending: [[Bool]] = []
-    private var front = -1
+    /// Which surface is shown, the rows each has missed, which must be redrawn in full.
+    private var book: PresentBook
     private var lastAlphas: (UInt8, UInt8)?
     private var lockFailureNoted = false
     /// A present was skipped: the screen does not show the latest frame.
@@ -42,6 +42,7 @@ final class SurfaceLayer {
         self.metrics = metrics
         self.cols = cols
         self.rows = rows
+        book = PresentBook(rows: rows)
         let width = cols * metrics.cellW, height = rows * metrics.cellH
         let srgb = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList()
         for _ in 0..<2 {
@@ -53,7 +54,6 @@ final class SurfaceLayer {
             }
             surfaces.append(surface)
             blitters.append(Blitter(metrics: metrics, cols: cols, rows: rows))
-            pending.append(Array(repeating: false, count: rows))
         }
         verify = ProcessInfo.processInfo.environment["TSD_VERIFY"] == "1"
             ? Blitter(metrics: metrics, cols: cols, rows: rows) : nil
@@ -63,24 +63,18 @@ final class SurfaceLayer {
         layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
     }
 
-    /// Writes `frame` and shows it. Returns the cells written. `force` (after a pause): every
-    /// row of both surfaces counts as pending and the blitter redraws every cell.
+    /// Writes `frame` and shows it. Returns the cells written. `force` (after a pause): the
+    /// surface written now is redrawn in full, and so is the other one at its next write.
     @discardableResult
     func present(frame: GridFrame, force: Bool = false) -> Int {
-        for i in pending.indices {
-            if force { pending[i] = Array(repeating: true, count: rows); continue }
-            for row in frame.dirtyRows where row >= 0 && row < rows { pending[i][row] = true }
-        }
         let alphas = (bgAlpha, contentAlpha)
         // Remembered only once a frame was shown with them: a skipped present must not hide the change.
         let alphasChanged = lastAlphas.map { $0 != alphas } ?? true
-        // The surface on screen already shows the previous frame: nothing new, nothing to do
-        // (unless a present was skipped, then the screen is behind).
-        if !force && front >= 0 && frame.dirtyRows.isEmpty && !alphasChanged && !behind { return 0 }
-
-        let back = front < 0 ? 0 : 1 - front
+        // nil: the surface on screen already shows this frame (and no present was skipped).
+        guard let step = book.prepare(dirty: frame.dirtyRows, force: force, alphasChanged: alphasChanged, behind: behind)
+        else { return 0 }
+        let back = step.back
         let surface = surfaces[back]
-        let scan = (0..<rows).filter { pending[back][$0] }
         // A surface that cannot be locked is not written and not shown: its rows stay pending.
         let locked = surface.lock(options: [], seed: nil)
         guard locked == KERN_SUCCESS else {
@@ -91,14 +85,13 @@ final class SurfaceLayer {
             behind = true
             return 0
         }
-        let written = blitters[back].blit(frame: frame, rows: scan, into: surface.baseAddress,
+        let written = blitters[back].blit(frame: frame, rows: step.scan, into: surface.baseAddress,
                                           bytesPerRow: surface.bytesPerRow, bgAlpha: bgAlpha,
-                                          contentAlpha: contentAlpha, force: force)
+                                          contentAlpha: contentAlpha, force: step.force)
         if let verify { check(surface, frame: frame, against: verify) }
         surface.unlock(options: [], seed: nil)
-        pending[back] = Array(repeating: false, count: rows)
+        book.presented(back)
         layer.contents = surface
-        front = back
         lastAlphas = alphas
         behind = false
         cellsWritten += written
@@ -108,8 +101,8 @@ final class SurfaceLayer {
 
     /// The surface on screen as an image (debug snapshots), nil before the first present.
     func shownImage() -> CGImage? {
-        guard front >= 0 else { return nil }
-        let surface = surfaces[front]
+        guard book.front >= 0 else { return nil }
+        let surface = surfaces[book.front]
         guard surface.lock(options: .readOnly, seed: nil) == KERN_SUCCESS else { return nil }
         defer { surface.unlock(options: .readOnly, seed: nil) }
         let space = CGColorSpace(name: CGColorSpace.sRGB)!

@@ -5,8 +5,8 @@ import Foundation
 enum TickPolicyTests {
     /// Every condition that lets the dashboard run.
     static func ok(_ settings: Settings = Settings()) -> TickPolicy.Conditions {
-        TickPolicy.Conditions(userPaused: false, anyWindowVisible: true, displayAsleep: false, sessionActive: true,
-                              screenLocked: false, onBattery: false, lowPower: false, settings: settings)
+        TickPolicy.Conditions(userPaused: false, anyWindowVisible: true, visibilityKnown: true, displayAsleep: false,
+                              sessionActive: true, screenLocked: false, onBattery: false, lowPower: false, settings: settings)
     }
 
     static func plan(_ change: (inout TickPolicy.Conditions) -> Void = { _ in }, invisibleFor: Double = 0) -> TickPolicy.Plan {
@@ -137,6 +137,31 @@ enum TickPolicyTests {
                 try assertTrue(a.sameCadence(as: b))
                 try assertFalse(plan().sameCadence(as: plan { $0.settings.interval = 5 }))
                 try assertFalse(plan().sameCadence(as: a))
+            }
+            t.runTest(name: "not visible before .visible was ever seen on these windows: running") {
+                let p = plan({ $0.anyWindowVisible = false; $0.visibilityKnown = false }, invisibleFor: 60)
+                try assertTrue(p.running)
+                try assertEqual(p.reason, "ok")
+            }
+            t.runTest(name: "pauseWhenHidden off: invisibility never stops it") {
+                let p = plan({ $0.anyWindowVisible = false; $0.settings.pauseWhenHidden = false }, invisibleFor: 60)
+                try assertTrue(p.running)
+            }
+            t.runTest(name: "blocked names the stop reasons other than visibility") {
+                try assertEqual(TickPolicy.blocked(ok()), nil)
+                var c = ok(); c.screenLocked = true
+                try assertEqual(TickPolicy.blocked(c), "locked")
+                c = ok(); c.anyWindowVisible = false
+                try assertEqual(TickPolicy.blocked(c), nil)
+            }
+            t.runTest(name: "mayRedraw: running, user pause, battery, not visible yes; asleep, locked, session switched no") {
+                try assertTrue(plan().mayRedraw)
+                try assertTrue(plan { $0.userPaused = true }.mayRedraw)
+                try assertTrue(plan { $0.onBattery = true; $0.settings.pauseOnBattery = true }.mayRedraw)
+                try assertTrue(plan({ $0.anyWindowVisible = false }, invisibleFor: 60).mayRedraw)
+                try assertFalse(plan { $0.displayAsleep = true }.mayRedraw)
+                try assertFalse(plan { $0.screenLocked = true }.mayRedraw)
+                try assertFalse(plan { $0.sessionActive = false }.mayRedraw)
             }
             t.runTest(name: "invisibleRemaining: how long until occlusion may stop it (re-evaluate then)") {
                 try assertEqual(TickPolicy.invisibleRemaining(invisibleFor: 3), 7)
