@@ -15,6 +15,7 @@ TickPolicyTests.run()
 TickMachineTests.run()
 DownmixTests.run()
 AudioFeedTests.run()
+AppSupportTests.run()
 
 print(String(format: "Total test suite time: %.2f ms", (CFAbsoluteTimeGetCurrent() - start) * 1000))
 exit(TestRunner.shared.report() ? 0 : 1)

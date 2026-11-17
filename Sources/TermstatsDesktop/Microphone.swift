@@ -29,6 +29,13 @@ final class Microphone {
     /// Started for this device (whatever the outcome); nil when stopped.
     private var activeFor: String??
     private var lastOutcome = ""
+    /// The device the engine was started for: `.some(uid)` explicit, `.some(nil)` the system
+    /// default; nil while off or while the answer depends on the permission (not on devices).
+    private var effective: String??
+    /// The last start (or a given-up restart) found no usable input: a device change retries.
+    private var noDevice = false
+    /// `AVAudioEngineConfigurationChange` restarts: at most 3 a minute, then it stays stopped.
+    private var budget = RestartBudget()
 
     /// Debug signal instead of the microphone: `TSD_FAKE_AUDIO=<bpm>`, only with `TSD_LOG=1`.
     static let fakeBPM: Double? = {
@@ -60,9 +67,15 @@ final class Microphone {
             startFake(bpm: bpm)
             return
         }
-        let hasUsage = Bundle.main.object(forInfoDictionaryKey: Self.usageKey) != nil
+        let hasUsage = Self.hasUsage
         // Without a usage description nothing audio-related is touched at all, not even TCC's status.
-        let device = hasUsage ? Self.device(uid: deviceUID) : nil
+        // A stored device that is not connected is never selected explicitly: the system default,
+        // and `devicesChanged` picks the stored one up again when it is plugged in.
+        let explicit = hasUsage ? InputDeviceChoice.explicit(stored: deviceUID, connected: AudioDevices.inputs().map(\.uid)) : nil
+        if hasUsage, let deviceUID, explicit == nil {
+            outcome("microphone: input device \(deviceUID) not connected, using the system default")
+        }
+        let device = hasUsage ? (explicit.flatMap(AudioDevices.inputDevice(uid:)) ?? AudioDevices.defaultInput()) : nil
         let permission = hasUsage ? Self.permission() : .denied
         let action = MicrophoneDecision.decide(permission: permission, hasDevice: device != nil,
                                                hasUsageString: hasUsage, alreadyAsked: asked)
@@ -75,10 +88,12 @@ final class Microphone {
             }
         case .show(let state):
             bridge.setAudioState(state)
+            if state == .noDevice { effective = .some(explicit); noDevice = true }
             if !hasUsage { outcome("microphone: no usage description (not running from the app bundle)") }
             else { outcome("microphone: \(state == .noDevice ? "no input device" : "no permission")") }
         case .run:
-            startEngine(device: device!, explicit: deviceUID != nil)
+            effective = .some(explicit)
+            startEngine(device: device!, explicit: explicit != nil)
         }
     }
 
@@ -90,6 +105,15 @@ final class Microphone {
     }
 
     func stop() {
+        teardown()
+        if activeFor != nil { outcome("microphone: stopped") }
+        activeFor = nil
+        effective = nil
+        noDevice = false
+    }
+
+    /// Engine (or debug signal), feed, observer and stats timer gone; synchronous (see the type).
+    private func teardown() {
         if let engine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
@@ -103,8 +127,19 @@ final class Microphone {
         feed = nil
         configObserver = nil
         statsTimer = nil
-        if activeFor != nil { outcome("microphone: stopped") }
-        activeFor = nil
+    }
+
+    /// The device list changed (plugged in or out): restart when the device to use is another
+    /// one now, or when there was none. Off, waiting for the permission or without a usage
+    /// description: nothing.
+    func devicesChanged() {
+        guard let uid = activeFor, Self.fakeBPM == nil, Self.hasUsage else { return }
+        let connected = AudioDevices.inputs().map(\.uid)
+        guard InputDeviceChoice.restart(running: effective, stored: uid, connected: connected, noDevice: noDevice)
+        else { return }
+        Ticker.note("microphone: input devices changed, restarting")
+        stop()
+        start(deviceUID: uid)
     }
 
     // MARK: The real input
@@ -118,14 +153,26 @@ final class Microphone {
                                               &id, UInt32(MemoryLayout<AudioDeviceID>.size))
             if status != noErr { Ticker.note("microphone: could not select the device (\(status)), using the default") }
         }
+        // installTap raises an Objective-C exception (which Swift cannot catch) on a format with
+        // 0 Hz / 0 channels or one that does not match the hardware. So: the hardware side and the
+        // node's output side must both be usable and agree, and the tap takes the node's own
+        // format (`format: nil`) - after a device switch nothing stale is handed in.
+        let hardware = input.inputFormat(forBus: 0)
         let format = input.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0 else {
+        guard hardware.channelCount > 0, hardware.sampleRate > 0, format.channelCount > 0, format.sampleRate > 0 else {
             bridge.setAudioState(.noDevice)
+            noDevice = true
             outcome("microphone: the input has no channels")
             return
         }
+        guard hardware.sampleRate == format.sampleRate else {
+            bridge.setAudioState(.noDevice)
+            noDevice = true
+            outcome("microphone: input format mismatch (\(Int(hardware.sampleRate)) Hz vs \(Int(format.sampleRate)) Hz), not listening")
+            return
+        }
         let feed = AudioFeed(bridge: bridge)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in feed.push(buffer) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in feed.push(buffer) }
         engine.prepare()
         do {
             try engine.start()
@@ -133,25 +180,39 @@ final class Microphone {
             input.removeTap(onBus: 0)
             feed.close()
             bridge.setAudioState(.noDevice)
+            noDevice = true
             outcome("microphone: the engine did not start: \(error.localizedDescription)")
             return
         }
         self.engine = engine
         self.feed = feed
+        noDevice = false
         bridge.setAudioState(.running)
         outcome("microphone: listening, \(format.channelCount) ch at \(Int(format.sampleRate)) Hz")
-        // A device change (unplugged, another default) invalidates the engine: start afresh.
+        // A device change (unplugged, another default) invalidates the engine: start afresh -
+        // at most `RestartBudget.limit` times a minute, then stay stopped ("no input device")
+        // until the views, the device or the device list change.
         configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let uid = self.activeFor else { return }
-                Ticker.note("microphone: configuration changed, restarting")
-                self.stop()
-                self.start(deviceUID: uid)
-            }
+            MainActor.assumeIsolated { self?.configurationChanged() }
         }
         startStats()
+    }
+
+    private func configurationChanged() {
+        guard let uid = activeFor else { return }
+        if budget.allow(now: ProcessInfo.processInfo.systemUptime) {
+            Ticker.note("microphone: configuration changed, restarting")
+            stop()
+            start(deviceUID: uid)
+        } else {
+            // Stays "started" for this device (set() does not retry), but without an engine.
+            teardown()
+            noDevice = true
+            bridge.setAudioState(.noDevice)
+            outcome("microphone: configuration changed \(RestartBudget.limit) times within \(Int(RestartBudget.window)) s, stopped")
+        }
     }
 
     // MARK: The debug signal
@@ -186,6 +247,8 @@ final class Microphone {
         lastOutcome = line
     }
 
+    static var hasUsage: Bool { Bundle.main.object(forInfoDictionaryKey: usageKey) != nil }
+
     static func permission() -> MicrophoneDecision.Permission {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: return .authorized
@@ -196,12 +259,6 @@ final class Microphone {
         }
     }
 
-    /// The chosen device, else (unknown or unplugged uid, or none chosen) the system default.
-    static func device(uid: String?) -> AudioDeviceID? {
-        if let uid, let id = AudioDevices.inputDevice(uid: uid) { return id }
-        if uid != nil { Ticker.note("microphone: input device \(uid!) not found, using the default") }
-        return AudioDevices.defaultInput()
-    }
 }
 
 /// The debug signal at real-time pace: 1024-frame stereo buffers on a background queue, pushed
@@ -242,5 +299,25 @@ final class FakeAudioSource: @unchecked Sendable {
         timer?.cancel()
         queue.sync {}
         timer = nil
+    }
+}
+
+/// Tells the app when the Mac's audio device list changes (a microphone plugged in or out).
+/// A HAL property listener only: it opens no device and asks for no permission.
+@MainActor
+final class AudioDeviceWatcher {
+    private var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                                     mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+    private let block: AudioObjectPropertyListenerBlock
+
+    init(onChange: @escaping @MainActor () -> Void) {
+        block = { _, _ in MainActor.assumeIsolated { onChange() } }
+        let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
+        if status != noErr { Ticker.note("audio devices: could not watch the device list (\(status))") }
+    }
+
+    func invalidate() {
+        AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
     }
 }

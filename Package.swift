@@ -33,7 +33,7 @@ let package = Package(
             name: "TermstatsDesktop",
             dependencies: ["DesktopCore"],
             path: "Sources/TermstatsDesktop",
-            exclude: ["Resources/Info.plist", "Resources/de.lproj"],   // bundled by the app build script, not SwiftPM resources
+            exclude: ["Resources/Info.plist", "Resources/de.lproj", "Resources/AppIcon.icns"],   // bundled by the app build script, not SwiftPM resources
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("IOSurface"),

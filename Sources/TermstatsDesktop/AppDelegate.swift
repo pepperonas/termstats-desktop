@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var ticker: Ticker?
     private var power: PowerState?
     private var microphone: Microphone?
+    private var deviceWatcher: AudioDeviceWatcher?
     /// Set after the launch frame: before it, no plan is applied.
     private var launched = false
     /// The "not visible" rule's clock and whether `.visible` was seen since the last rebuild.
@@ -58,6 +59,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             now: { Self.now() })
         self.ticker = ticker
         microphone = Microphone(bridge: bridge)
+        // A microphone plugged in or out: the microphone may switch device or recover from "no
+        // input device", an open settings window lists the inputs afresh.
+        deviceWatcher = AudioDeviceWatcher { [weak self] in
+            Ticker.note("audio devices: list changed")
+            self?.microphone?.devicesChanged()
+            self?.settingsWindow?.refreshIfOpen()
+        }
         // A rebuild (screens changed): occlusion of the new windows is unknown again; re-read it.
         // The new windows get a frame at once unless nobody can see them (resume redraws in full).
         controller.onRebuild = { [weak self] in self?.rebuilt() }
@@ -66,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         power.onChange = { [weak self] in self?.evaluate() }
         self.power = power
         installSignalHandlers()
+        logLaunch()
 
         statusItem = StatusItemController(
             isPaused: { [weak self] in self?.settings.paused ?? false },
@@ -103,6 +112,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if env["TSD_OPEN_SETTINGS"] == "1" {
             openSettings(tab: env["TSD_SETTINGS_TAB"].flatMap(Int.init))
         }
+    }
+
+    /// Version, settings domain and Launch at Login as the app sees them (read only).
+    private func logLaunch() {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        Ticker.note("launch: \(AppVersion.line(app: short, core: CoreBridge.version)), bundle \(Bundle.main.bundleURL.path)")
+        let domain: String
+        switch Settings.defaultsChoice(bundleIdentifier: Bundle.main.bundleIdentifier) {
+        case .standard: domain = "standard defaults (bundle id \(Settings.domain))"
+        case .suite(let name): domain = "suite \(name)"
+        }
+        Ticker.note("settings: read from \(domain); theme=\(settings.theme) audio=\(settings.equalizer || settings.bpm || settings.level)")
+        Ticker.note("launch at login: \(StatusItemController.loginStatusText)")
+    }
+
+    /// Menu Quit (and any other terminate): the microphone is closed first.
+    func applicationWillTerminate(_ notification: Notification) {
+        microphone?.stop()
+        deviceWatcher?.invalidate()
     }
 
     /// Debug: snapshots of every window (and the settings window, if open), numbered.

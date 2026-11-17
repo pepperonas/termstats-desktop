@@ -77,6 +77,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         WallpaperController.note("snapshot \(url.lastPathComponent)")
     }
 
+    /// After a change outside the store (the input device list): only when the window exists.
+    func refreshIfOpen() {
+        guard window != nil else { return }
+        refresh()
+    }
+
     /// Puts the store's current settings into every control.
     func refresh() {
         rebuildDisplays()
@@ -217,11 +223,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     /// A popup over `values` (titles from `title`); a stored value not in the list is added.
-    private func popup<T: Equatable>(_ values: [T], enabled: Bool = true, title: @escaping (T) -> String,
+    /// `values` is read again on every refresh (the input devices come and go).
+    private func popup<T: Equatable>(_ values: @autoclosure @escaping () -> [T], enabled: Bool = true, title: @escaping (T) -> String,
                                      get: @escaping (Settings) -> T, set: @escaping (inout Settings, T) -> Void) -> NSPopUpButton {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.isEnabled = enabled
-        var choices = values
+        var choices = values()
         let t = target { [weak self] sender in
             guard let button = sender as? NSPopUpButton else { return }
             let i = button.indexOfSelectedItem
@@ -233,7 +240,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         loaders.append { [weak self, weak button] in
             guard let self, let button else { return }
             let current = get(self.settings)
-            choices = values.contains(current) ? values : values + [current]
+            let now = values()
+            choices = now.contains(current) ? now : now + [current]
             button.removeAllItems()
             button.addItems(withTitles: choices.map(title))
             button.selectItem(at: choices.firstIndex(of: current) ?? 0)
@@ -338,8 +346,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         ])
     }
 
-    /// The input device: "System default" first, then every input connected when the window was
-    /// built; a stored device that is not connected is listed by its uid.
+    /// The input device: "System default" first, then every input connected now (refreshed when
+    /// the device list changes); a stored device that is not connected is listed by its uid.
     private func audioTab() -> NSView {
         var names: [String: String] = [:]
         func values() -> [String?] {

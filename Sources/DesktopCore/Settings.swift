@@ -220,9 +220,15 @@ public struct Settings: Codable, Equatable, Sendable {
 
     // MARK: Storage
 
-    /// The defaults domain the app uses, named explicitly so it does not depend on the bundle
-    /// id (the app also runs as a bare binary).
-    public static var store: UserDefaults { UserDefaults(suiteName: domain) ?? .standard }
+    /// The defaults domain the app uses: `domain` either way. Inside the bundle (id == domain)
+    /// that is `.standard` - UserDefaults rejects a suite named like the own bundle id; the bare
+    /// binary and the tests name the suite explicitly (`defaultsChoice`).
+    public static var store: UserDefaults {
+        switch defaultsChoice(bundleIdentifier: Bundle.main.bundleIdentifier) {
+        case .standard: return .standard
+        case .suite(let name): return UserDefaults(suiteName: name) ?? .standard
+        }
+    }
 
     /// The settings in `data`, the defaults for anything unreadable.
     public static func decode(_ data: Data) -> Settings {

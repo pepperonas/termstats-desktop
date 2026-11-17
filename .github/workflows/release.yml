@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and release
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must be v + VERSION
+        run: |
+          expected="v$(tr -d '\n' < VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "$expected" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match VERSION (expected $expected)"
+            exit 1
+          fi
+
+      - name: Select the newest Xcode 16
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_APP" ]; then
+            echo "Selecting $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          swift --version
+          cargo --version
+
+      - name: Rust core
+        run: Scripts/build_core.sh
+
+      - name: Tests
+        run: swift run DesktopTests
+
+      - name: Package
+        run: Scripts/package_release.sh "${GITHUB_REF_NAME}"
+
+      - name: GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/release/*.zip
+            build/release/*.sha256
+          generate_release_notes: true

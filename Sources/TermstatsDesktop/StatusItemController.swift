@@ -15,16 +15,28 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     /// `SMAppService.mainApp` only works from an app bundle; the bare binary cannot register.
     static var runsFromBundle: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
+    /// `SMAppService.mainApp.status` in words (read only; logged at launch).
+    static var loginStatusText: String {
+        guard runsFromBundle else { return "not available (bare binary)" }
+        switch SMAppService.mainApp.status {
+        case .enabled: return "enabled"
+        case .notRegistered: return "not registered"
+        case .requiresApproval: return "requires approval (System Settings > General > Login Items)"
+        case .notFound: return "not found"
+        @unknown default: return "unknown"
+        }
+    }
+
     init(isPaused: @escaping () -> Bool, togglePause: @escaping () -> Void, openSettings: @escaping () -> Void) {
         self.isPaused = isPaused
         self.togglePause = togglePause
         self.openSettings = openSettings
         super.init()
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "gauge.with.dots.needle.33percent", accessibilityDescription: "termstats-desktop")
+            let image = NSImage(systemSymbolName: "gauge.with.dots.needle.33percent", accessibilityDescription: "termstats Desktop")
             image?.isTemplate = true
             button.image = image
-            button.toolTip = "termstats-desktop"
+            button.toolTip = "termstats Desktop"
         }
         menu.delegate = self
         menu.autoenablesItems = false
@@ -58,6 +70,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(login)
 
         menu.addItem(.separator())
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let about = NSMenuItem(title: AppVersion.line(app: short, core: CoreBridge.version), action: nil, keyEquivalent: "")
+        about.isEnabled = false
+        menu.addItem(about)
         let quit = NSMenuItem(title: L10n.text(.menuQuit), action: #selector(quitClicked), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
