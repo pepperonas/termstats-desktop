@@ -10,10 +10,12 @@ desktop background. The dashboard is sampled and rendered into a cell grid by th
 Swift 6 language mode, macOS 14+, arm64). Private repo `pepperonas/termstats-desktop`.
 Design and plan: `docs/superpowers/{specs,plans}/`. `.superpowers/` holds per-task working notes and is not committed.
 
-Status (Task 8 of 9): the dashboard runs on the desktop of every (chosen) display, configurable
-through a menu-bar item and a settings window; changes apply live; a tick policy pauses it on
-display sleep, lock, session switch, battery (opt-in) and invisible windows. The microphone
-screens (equalizer, level, tempo) run from the audio core (ABI 2). Bare binary still; bundling follows.
+Status (all nine tasks done, v0.1.0): the dashboard runs on the desktop of every (chosen) display,
+configurable through a menu-bar item and a settings window; changes apply live; a tick policy
+pauses it on display sleep, lock, session switch, battery (opt-in) and invisible windows. The
+microphone screens (equalizer, level, tempo) run from the audio core (ABI 2). Shipped as
+`termstats Desktop.app` (bundle id `io.celox.termstats-desktop`, ad-hoc signed), installed on
+this Mac in `/Applications` and left running with default settings since 2026-11-17.
 
 ## Layout
 
@@ -23,6 +25,13 @@ core/                      Rust wrapper crate termstats-desktop-core (staticlib)
   Cargo.lock               COMMITTED - the pin is only real with it
   src/lib.rs               pub use termstats_native::ffi::*;
 Scripts/build_core.sh      builds core/target/release/libtermstats_desktop_core.a
+Scripts/build_app.sh       [release|debug] core -> swift build -> build/termstats Desktop.app -> codesign -> verify
+Scripts/install_app.sh     pkill -x, copy to /Applications (~/Applications), re-sign, open -g
+Scripts/package_release.sh v<VERSION> -> build/release/termstats-Desktop-<tag>-macOS-arm64.zip + .sha256
+Scripts/make_icon.swift    draws Resources/AppIcon.icns' pngs (meter bars in the default ramp); the .icns is committed
+VERSION                    the app version (plain semver, one line) - the ONLY place it is written
+.github/workflows/         ci.yml (push/PR on main), release.yml (tag v*): macos-15, newest Xcode 16
+docs/images/desktop.png    README picture (real capture, process list cropped off - private names)
 Sources/CTermstatsCore/    C module: include/termstats_core.h (VERBATIM copy), module.modulemap, dummy.c
 Sources/DesktopCore/       CoreBridge.swift: CoreOptions, GridCell, GridFrame, CoreBridge
                            Settings (one Codable blob, Anchor + placement maths), SettingsStore
@@ -35,6 +44,7 @@ Sources/DesktopCore/       CoreBridge.swift: CoreOptions, GridCell, GridFrame, C
                            Audio.swift: Downmix, AudioFeed (the audio thread's handle, HOLDS the bridge),
                            BeatSignal (debug/test signal), MicrophoneDecision (pure permission logic);
                            AudioDevices (CoreAudio input list, uid -> device, default input)
+                           AppSupport.swift: RestartBudget, Settings.defaultsChoice, InputDeviceChoice, AppVersion
 Sources/TermstatsDesktop/  the app: main, AppDelegate (gathers conditions, evaluates the policy, applies settings),
                            Ticker (thin shell: main-queue scheduler, clock, CPU time, log), PowerState
                            (system notifications -> conditions, debug overrides), Microphone (AVAudioEngine
@@ -42,7 +52,9 @@ Sources/TermstatsDesktop/  the app: main, AppDelegate (gathers conditions, evalu
                            WallpaperController (windows, apply), SurfaceLayer (two IOSurfaces + one
                            Blitter each), StatusItemController (menu), SettingsWindowController
                            (five tabs, plain AppKit); Resources/Info.plist (+ de.lproj/InfoPlist.strings,
-                           NSMicrophoneUsageDescription EN/DE) is excluded from the target (used by the bundling task)
+                           NSMicrophoneUsageDescription EN/DE) and AppIcon.icns are excluded from the
+                           target - build_app.sh copies them into the bundle. Info.plist's versions are
+                           0.0.0 placeholders; build_app.sh writes VERSION into both.
 Sources/Probe/             prints one frame as plain text: swift run Probe [WxH] [theme]
 Scripts/setting.sh         merges a JSON fragment into the stored settings + posts the reload notification
 Tests/DesktopTests/        homemade runner (main.swift + TestFramework.swift), one *Tests.run() per suite
@@ -61,6 +73,42 @@ swift run Probe
 New test suite: add `FooTests.swift` with `@MainActor enum FooTests { static func run() }` and
 call it from `Tests/DesktopTests/main.swift`. Mutation-test new pins (change the code, watch
 the test go red, restore) - a test never seen failing is no guarantee.
+
+## App bundle, install, release
+
+```sh
+Scripts/build_app.sh release            # -> build/termstats Desktop.app (SIGN_IDENTITY overrides "-")
+Scripts/install_app.sh                  # stop running copy, install, re-sign, open -g
+Scripts/package_release.sh v$(cat VERSION)
+```
+
+- Version bump: edit `VERSION`, commit, tag `v<VERSION>`, push the tag. `package_release.sh` and
+  release.yml refuse a tag that is not `v` + VERSION; `AppSupportTests` requires VERSION to be one
+  line of plain semver. The menu shows `AppVersion.line` (app + `CoreBridge.version`).
+- Signing: ad-hoc by default; `install_app.sh` uses `$SIGN_IDENTITY`, else a keychain identity
+  `termstats-desktop-local` if `security find-identity -v -p codesigning` lists one, else ad-hoc.
+  Never create keychain identities from a script (interactive prompts). Ad-hoc = new TCC identity
+  on every rebuild -> the microphone prompt comes again. `spctl --assess` rejects the app (expected,
+  not notarised); hardened runtime is off.
+- Stopping a running copy: `pkill -x TermstatsDesktop` - never `osascript … quit` (synthetic event).
+  ⚠️ `pkill -x` hits the INSTALLED copy too: for a second, debug instance kill by PID.
+- Starting: `open -g` (background, no activation). Launch at Login is never switched on by a script.
+- Settings domain inside the bundle: `UserDefaults(suiteName:)` with the own bundle id is refused
+  ("does not make sense"), so `Settings.store` uses `.standard` when `Bundle.main.bundleIdentifier ==
+  Settings.domain`, the suite otherwise (`Settings.defaultsChoice`, tested). Same plist file both
+  ways - `Scripts/setting.sh` reaches the installed app (checked: reload + 13112-cell redraw).
+- Launch log (category ticker): `launch: termstats Desktop 0.1.0 · core 0.12.0, bundle …`,
+  `settings: read from standard defaults (bundle id …)`, `launch at login: <SMAppService status>`.
+  ⚠️ Seen from /Applications, never registered: `not found` (not `not registered`). Whether
+  `register()` works with the ad-hoc signature has not been tried.
+- Read the log: `/usr/bin/log show --last 2m --predicate 'subsystem == "io.celox.termstats-desktop"' --info`
+  (zsh has a builtin `log`; use the full path).
+- ⚠️ CI/release on GitHub Actions: this repo is PRIVATE, macOS minutes are billed, and on
+  2026-11-17 every job was refused before starting ("recent account payments have failed or your
+  spending limit needs to be increased"). The workflows have therefore never run; once billing is
+  fixed, `gh run rerun <id>` (or push again). Locally the same steps pass (build_core, DesktopTests,
+  build_app, package_release). Local Swift is 6.4 (CLT only, no Xcode); the runner's Xcode 16 Swift
+  (6.0/6.1) has not compiled this code yet - a scan found no newer syntax, but that is no proof.
 
 ## The core pin
 
@@ -125,8 +173,8 @@ the test go red, restore) - a test never seen failing is no guarantee.
 ## Settings
 
 - `Settings` (DesktopCore) is ONE JSON blob stored as Data under `io.celox.termstats-desktop.settings`
-  in the defaults domain `io.celox.termstats-desktop`, read through `UserDefaults(suiteName:)`
-  explicitly (`Settings.store`) so the domain does not depend on a bundle id. Every field decodes
+  in the defaults domain `io.celox.termstats-desktop` (`Settings.store`: `.standard` inside the
+  bundle, whose id is that domain; `UserDefaults(suiteName:)` for the bare binary). Every field decodes
   on its own: absent OR of the wrong type = that field's default; garbage = all defaults; numbers
   are clamped (`clamped()`: interval 0.5...60, audioFPS 10...60, opacities 0...1, columns 40...1000,
   rows 8...500, inset 0...400, font 8...32 pt); an unknown anchor is `.center`.
@@ -167,6 +215,7 @@ the test go red, restore) - a test never seen failing is no guarantee.
   is listed by its uid and the microphone falls back to the default input (logged).
 - Launch at Login uses `SMAppService.mainApp`; as a bare binary the item is disabled with
   "(needs the installed app)" and `register()` is never called.
+- The defaults domain: see "App bundle" (`.standard` inside the bundle, the suite outside).
 - `L10n`: EN/DE table, German when the first preferred language starts with "de"
   (`-AppleLanguages '(de)'` to try); a test requires every key in both languages.
 
@@ -273,8 +322,22 @@ with the screen locked and asleep: `not visible`. ⚠️ Open: whether a normall
   (or cancel the debug timer + `queue.sync {}`), THEN `feed.close()` (no push after it returns - same
   lock), then drop the feed. Pinned: "the feed keeps the bridge alive" (weak ref stays non-nil until
   the feed is released), "a closed feed feeds nothing", cross-thread feeding while drawing.
-- Not verified with a real microphone yet (bare binary has no usage description; no sound may be
-  played at night): engine start, device selection, the permission prompt, configuration change.
+- Since Task 9 (review findings): (1) `AVAudioEngineConfigurationChange` restarts go through
+  `RestartBudget` (3 per 60 s, refused ones not counted); over budget the engine is torn down but
+  `activeFor` is kept (so `set()` does not restart it in a loop), state `.noDevice`, one log line.
+  (2) `installTap(format: nil)` - the node's own format; before it the hardware format
+  (`inputFormat`) and the node format (`outputFormat`) must both have channels and a rate and the
+  same rate, else `.noDevice` (installTap raises an ObjC exception Swift cannot catch on a mismatch).
+  (3) A stored device that is not connected is never passed explicitly (`InputDeviceChoice.explicit`);
+  `AudioDeviceWatcher` (HAL listener on `kAudioHardwarePropertyDevices`, opens nothing, asks nothing)
+  calls `Microphone.devicesChanged` (restart when the effective device changed or there was none:
+  `InputDeviceChoice.restart`) and refreshes an open settings window (the device popup's values are
+  read again on every refresh - `popup` takes an autoclosure). (4) `applicationWillTerminate` stops
+  the microphone (menu Quit), SIGTERM/SIGINT already did.
+- Not verified with a real microphone yet (no sound may be played at night, and an audio view in
+  the installed app would raise the TCC prompt nobody can answer): engine start, device selection,
+  the permission prompt, configuration change, the restart budget, plugging a device in. The
+  installed app with audio views off logs no `microphone:` line at all (checked).
   The audio path from `AudioFeed` on is verified with the debug signal (tempo 127 at 126 BPM).
 
 ## Debug environment
@@ -338,6 +401,19 @@ phys_footprint 63-67 MB in every run (peak up to 111 MB once). The `maxrss` the 
 
 - A window at `desktopIconWindow - 1` sits above the wallpaper and below Finder's icons; `occlusionState` cannot be the only pause signal.
 - Renderer: an own blitter into one IOSurface per display (glyph masks cached, changed cells only) costs ~4 % of a core vs. 17-31 % for CoreGraphics layers.
+
+## Traps recorded so far (short list; details above)
+
+- Box drawing must be stretched onto the cell; the cell is rounded up.
+- Two IOSurfaces per display, each with its own blitter shadow and pending rows; a fresh book forces both.
+- Occlusion `.visible` may never be reported; the "not visible" rule needs a `.visible` first.
+- No `ts_feed_audio` during/after `ts_free`: the feed holds the bridge; `stop()` is synchronous.
+- `cacheDisplay` drops label text; snapshots use `CALayer.render(in:)` (+ a PDF for the tab strip).
+- A patched (`TERMSTATS_LOCAL=1`) core build rewrites Cargo.lock - never commit that lockfile.
+- The settings suite named like the bundle id is refused inside the bundle (see "App bundle").
+- `sips -c … --cropOffset` cropped from the centre here; use `magick … -crop WxH+X+Y`.
+- Real screenshots carry the process list (private names): crop it off before publishing.
+- GitHub Actions billing blocks this private repo's macOS jobs (see "App bundle").
 
 ## Constraints
 
