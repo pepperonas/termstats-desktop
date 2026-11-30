@@ -4,7 +4,7 @@ Written by the session that built the app, from its review ledger. Nothing here 
 by a person yet; the Mac was locked for most of the build.
 
 ## Blocked
-- **CI and release have never run.** GitHub refuses every job on this private repo ("recent
+- **CI and release have never run.** GitHub refused every job while the repo was private (it is public since 2026-11-30, which should lift the billing block) ("recent
   account payments have failed or your spending limit needs to be increased"). After fixing
   billing: re-run the latest CI run, then `git push -f origin v0.1.0` (or `gh run rerun`) for
   the release. Whether the code compiles with Xcode 16's Swift on the runner is unverified

@@ -7,7 +7,7 @@ Guidance for Claude Code in this repository.
 termstats-desktop draws the termstats dashboard (github.com/pepperonas/termstats) as the macOS
 desktop background. The dashboard is sampled and rendered into a cell grid by the Rust core
 `termstats-native` through a C ABI; this repo is the Swift side (SwiftPM only, no Xcode project,
-Swift 6 language mode, macOS 14+, arm64). Private repo `pepperonas/termstats-desktop`.
+Swift 6 language mode, macOS 14+, arm64). Public repo `pepperonas/termstats-desktop` (MIT, since 2026-11-30).
 Design and plan: `docs/superpowers/{specs,plans}/`; open items: `docs/OPEN.md`.
 
 Status (all nine tasks done, v0.1.0): the dashboard runs on the desktop of every (chosen) display,
