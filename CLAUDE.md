@@ -19,8 +19,8 @@ this Mac in `/Applications` and left running with default settings since 2026-11
 
 **Where things stand (2026-11-17, after the final review):** 209 tests (`swift run DesktopTests`),
 core pinned to termstats `v0.12.0` (ABI 2), tag `v0.1.0` on main. **Read `docs/OPEN.md` before
-changing anything**: CI and the release workflow have never run (GitHub billing refuses the jobs on
-this private repo), nothing was checked by a person (menu, settings window, display changes, real
+changing anything**: CI passes since 2026-11-30 (repo public, Xcode 16 runner), the release
+workflow has not run yet, nothing was checked by a person (menu, settings window, display changes, real
 sleep/lock, Stage Manager and friends), and the real microphone path has never run - only a
 generated signal through the same feed. Measured: dashboard 0.46 % of a core installed (0.00 s
 per minute while paused), audio views 2.3-3.7 %, 66 MB of which ~50 MB wired. The build's working
@@ -118,12 +118,11 @@ Scripts/package_release.sh v$(cat VERSION)
   `register()` works with the ad-hoc signature has not been tried.
 - Read the log: `/usr/bin/log show --last 2m --predicate 'subsystem == "io.celox.termstats-desktop"' --info`
   (zsh has a builtin `log`; use the full path).
-- ⚠️ CI/release on GitHub Actions: this repo is PRIVATE, macOS minutes are billed, and on
-  2026-11-17 every job was refused before starting ("recent account payments have failed or your
-  spending limit needs to be increased"). The workflows have therefore never run; once billing is
-  fixed, `gh run rerun <id>` (or push again). Locally the same steps pass (build_core, DesktopTests,
-  build_app, package_release). Local Swift is 6.4 (CLT only, no Xcode); the runner's Xcode 16 Swift
-  (6.0/6.1) has not compiled this code yet - a scan found no newer syntax, but that is no proof.
+- CI/release on GitHub Actions: while the repo was private (until 2026-11-30) every job was refused
+  for billing. Public since then; CI passed on the first run that got a runner (Xcode 16 Swift
+  compiles the code). ⚠️ macOS arm64 runners can stay unavailable for 15 min, the job is then
+  cancelled with "not acquired by Runner" - just re-run. The v0.1.0 release run has not been
+  re-run yet (needs the user's go: it publishes a release).
 
 ## The core pin
 

@@ -286,8 +286,8 @@ Die vollständige Liste steht in [`docs/OPEN.md`](docs/OPEN.md).
   Manager, Mission Control, Schreibtisch-Widgets, Vollbild-Spaces, ein echter Ruhezustand mit
   Aufwachen und Sperren/Entsperren (die Pausenlogik lief mit simulierten Bedingungen), die
   Mikrofon-Ansichten mit echtem Mikrofon und das Einschalten von „Bei Anmeldung starten“.
-- Die CI- und Release-Workflows sind auf GitHub noch nicht durchgelaufen; ob der Code mit dem
-  Swift von Xcode 16 übersetzt, ist also ungeprüft (hier gebaut mit Swift 6.4).
+- Der Release-Workflow ist noch nicht gelaufen. Die CI (Rust-Kern, Tests, App-Bundle mit Xcode 16
+  auf einem macOS-Runner von GitHub) ist seit dem 30.11.2026 grün.
 
 ## Entwicklung
 

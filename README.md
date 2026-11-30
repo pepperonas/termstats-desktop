@@ -281,8 +281,8 @@ The full list is in [`docs/OPEN.md`](docs/OPEN.md).
   Control, desktop widgets, full-screen spaces, a real sleep/wake and lock/unlock cycle (the pause
   logic was driven with simulated conditions), the microphone views with a real microphone, and
   switching Launch at Login on.
-- The CI and release workflows have not completed on GitHub yet, so building with Xcode 16's
-  Swift is unverified (built locally with Swift 6.4).
+- The release workflow has not run yet. CI (Rust core, tests, app bundle with Xcode 16 on a
+  GitHub macOS runner) passes since 2026-11-30.
 
 ## Development
 

@@ -3,12 +3,13 @@
 Written by the session that built the app, from its review ledger. Nothing here was checked
 by a person yet; the Mac was locked for most of the build.
 
-## Blocked
-- **CI and release have never run.** GitHub refused every job while the repo was private (it is public since 2026-11-30, which should lift the billing block) ("recent
-  account payments have failed or your spending limit needs to be increased"). After fixing
-  billing: re-run the latest CI run, then `git push -f origin v0.1.0` (or `gh run rerun`) for
-  the release. Whether the code compiles with Xcode 16's Swift on the runner is unverified
-  (local Swift is 6.4).
+## Release not published yet
+- **CI passes since 2026-11-30** (run 46490863180: Rust core, 209 tests, app bundle with Xcode 16
+  on a GitHub macOS runner). While the repo was private GitHub refused every job (billing); public
+  repos run free. macOS arm64 runners can queue for a long time - the first attempt was cancelled
+  after 15 min without a runner, the re-run passed.
+- **The release workflow for v0.1.0 has not run.** `gh run rerun 44090778989` (or push the tag
+  again) publishes the zip; the tag points at 3fd4784, before the docs-only commits.
 
 ## To check by hand
 1. Menu: Pause/Resume, Settings…, Launch at Login, Quit.
