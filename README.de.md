@@ -1,5 +1,5 @@
 <div align="center">
-<img src="docs/images/desktop.png" alt="termstats Desktop: das termstats-Dashboard als Schreibtischhintergrund unter macOS (Prozessliste abgeschnitten)" width="100%"/>
+<img src="docs/images/mockup.png" alt="termstats Desktop als Mockup: das termstats-Dashboard als Hintergrund eines MacBooks, die Schreibtischsymbole darüber, das Menüleisten-Menü offen mit Pausieren, Einstellungen, Bei Anmeldung starten und Beenden" width="100%"/>
 </div>
 
 # termstats Desktop
@@ -54,6 +54,12 @@ andere steht im Einstellungsfenster, und jede Änderung gilt sofort.
 > **Stand: 0.1.0, früh.** Gebaut und im täglichen Einsatz auf einem Mac; vieles hat noch kein
 > Mensch durchgeklickt, und Releases sind ad hoc signiert, nicht notarisiert. Siehe
 > [Grenzen](#grenzen) und [`docs/OPEN.md`](docs/OPEN.md).
+
+Eine echte Aufnahme des Schreibtischs (Prozessliste abgeschnitten):
+
+<div align="center">
+<img src="docs/images/desktop.png" alt="termstats Desktop: das termstats-Dashboard als Schreibtischhintergrund unter macOS (Prozessliste abgeschnitten)" width="100%"/>
+</div>
 
 ## Inhalt
 

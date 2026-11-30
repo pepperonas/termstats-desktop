@@ -1,5 +1,5 @@
 <div align="center">
-<img src="docs/images/desktop.png" alt="termstats Desktop: the termstats dashboard drawn as the macOS desktop background (process list cropped)" width="100%"/>
+<img src="docs/images/mockup.png" alt="termstats Desktop mockup: the termstats dashboard as the wallpaper of a MacBook, desktop icons on top, the menu-bar item open with Pause, Settings, Launch at Login and Quit" width="100%"/>
 </div>
 
 # termstats Desktop
@@ -54,6 +54,12 @@ at once.
 > **Status: 0.1.0, early.** Built and in daily use on one Mac; much of it has not been clicked
 > through by a person yet, and releases are signed ad-hoc, not notarised. See
 > [Known limits](#known-limits) and [`docs/OPEN.md`](docs/OPEN.md).
+
+A real capture of the desktop (process list cropped):
+
+<div align="center">
+<img src="docs/images/desktop.png" alt="termstats Desktop: the termstats dashboard drawn as the macOS desktop background (process list cropped)" width="100%"/>
+</div>
 
 ## Contents
 

@@ -1,0 +1,163 @@
+<!doctype html>
+<!--
+  Source of docs/images/mockup.png (the README's top picture).
+  Render: python3 -m http.server -d docs 8765, open http://localhost:8765/mockup/mockup.html,
+  screenshot the element #shot (Playwright) and save it as docs/images/mockup.png.
+  The dashboard is the real capture docs/images/desktop.png; everything around it is drawn here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>termstats Desktop mockup</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0d0f14; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  #shot { width: 1600px; padding: 56px 64px 44px; background: radial-gradient(1200px 600px at 50% 0%, #1d2333 0%, #0d0f14 70%); }
+
+  /* laptop */
+  .lid { width: 1472px; margin: 0 auto; padding: 18px 18px 22px; border-radius: 28px 28px 8px 8px;
+         background: linear-gradient(#2b2e35, #1c1e23); box-shadow: 0 0 0 1px #3a3e47 inset, 0 40px 80px rgba(0,0,0,.55); position: relative; }
+  .lid::before { content: ""; position: absolute; top: 7px; left: 50%; width: 7px; height: 7px; margin-left: -3px;
+                 border-radius: 50%; background: #0b0c0f; box-shadow: 0 0 0 1px #33363d; }
+  .base { width: 1520px; height: 22px; margin: 0 -24px; border-radius: 0 0 22px 22px;
+          background: linear-gradient(#3a3d44, #202227 70%); box-shadow: 0 18px 40px rgba(0,0,0,.5); position: relative; }
+  .base::before { content: ""; position: absolute; left: 50%; top: 0; width: 220px; height: 8px; margin-left: -110px;
+                  border-radius: 0 0 10px 10px; background: #17181c; }
+
+  /* screen */
+  .screen { position: relative; height: 700px; border-radius: 10px; overflow: hidden;
+            background: radial-gradient(900px 500px at 80% 110%, #3a2a5a 0%, transparent 60%),
+                        radial-gradient(800px 600px at 0% 100%, #173a4a 0%, transparent 60%),
+                        linear-gradient(160deg, #1a2030 0%, #121620 100%); }
+  .dash { position: absolute; left: 50%; top: 52px; width: 1360px; margin-left: -680px; border-radius: 6px;
+          opacity: .96; }
+
+  /* menu bar */
+  .menubar { position: absolute; inset: 0 0 auto 0; height: 30px; display: flex; align-items: center; gap: 22px;
+             padding: 0 18px; font-size: 14px; color: #f2f3f5; background: rgba(20,22,28,.55);
+             backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); z-index: 5; }
+  .menubar b { font-weight: 700; }
+  .menubar .right { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+  .menubar svg { display: block; }
+  .item-active { padding: 3px 8px; margin: 0 -8px; border-radius: 6px; background: rgba(255,255,255,.22); }
+
+  /* dropdown */
+  .menu { position: absolute; top: 36px; right: 214px; width: 300px; padding: 6px; border-radius: 11px; z-index: 6;
+          background: rgba(40,43,52,.88); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
+          box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 18px 50px rgba(0,0,0,.55); font-size: 14px; color: #eceef2; }
+  .menu div { display: flex; justify-content: space-between; padding: 5px 10px; border-radius: 6px; }
+  .menu .hi { background: #3d6fe0; color: #fff; }
+  .menu .dim { color: #8d929e; font-size: 13px; }
+  .menu .sep { height: 1px; padding: 0; margin: 5px 10px; background: rgba(255,255,255,.12); border-radius: 0; }
+  .menu kbd { font-family: inherit; color: inherit; opacity: .6; }
+
+  /* desktop icons, above the dashboard */
+  .icons { position: absolute; right: 24px; top: 250px; display: flex; flex-direction: column; gap: 22px; z-index: 4; }
+  .icon { width: 96px; text-align: center; font-size: 12.5px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+  .icon svg { display: block; margin: 0 auto 6px; filter: drop-shadow(0 4px 8px rgba(0,0,0,.45)); }
+  .icon span { padding: 1px 6px; border-radius: 4px; }
+  .icon.sel span { background: #3d6fe0; text-shadow: none; }
+  .icon.sel svg { outline: 2px solid rgba(255,255,255,.35); outline-offset: 3px; border-radius: 8px; }
+
+  /* dock */
+  .dock { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px;
+          padding: 9px 12px; border-radius: 22px; background: rgba(255,255,255,.12);
+          backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); box-shadow: 0 0 0 1px rgba(255,255,255,.14); z-index: 4; }
+  .dock i { width: 48px; height: 48px; border-radius: 13px; display: block; box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+
+  /* callouts */
+  .badge { position: absolute; z-index: 7; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+           font: 700 17px/1 -apple-system, sans-serif; color: #10131a; background: #f5bf48;
+           box-shadow: 0 0 0 4px rgba(245,191,72,.28), 0 6px 16px rgba(0,0,0,.5); }
+  .legend { display: flex; justify-content: center; gap: 46px; margin-top: 34px; color: #d7dae1; font-size: 17px; }
+  .legend div { display: flex; align-items: center; gap: 12px; }
+  .legend .badge { position: static; width: 28px; height: 28px; font-size: 15px; }
+  .title { text-align: center; color: #fff; font-size: 30px; font-weight: 700; letter-spacing: -.3px; margin-bottom: 30px; }
+  .title span { color: #8fa8ff; }
+</style>
+</head>
+<body>
+<div id="shot">
+  <div class="title">termstats Desktop <span>·</span> your Mac's vital signs, right on the desktop</div>
+
+  <div class="lid">
+    <div class="screen">
+      <img class="dash" src="../images/desktop.png" alt="">
+
+      <div class="menubar">
+        <b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+        <div class="right">
+          <!-- the app's menu-bar item: a gauge (SF Symbol gauge.with.dots.needle.33percent, redrawn) -->
+          <span class="item-active">
+            <svg width="20" height="18" viewBox="0 0 20 18" aria-hidden="true" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round">
+              <path d="M2.5 14.5a8 8 0 1 1 15 0"/><path d="M10 11 6.2 6.6"/><circle cx="10" cy="11.4" r="1.4" fill="#fff" stroke="none"/>
+              <circle cx="4.6" cy="10.6" r=".8" fill="#fff" stroke="none"/><circle cx="15.4" cy="10.6" r=".8" fill="#fff" stroke="none"/>
+              <circle cx="10" cy="4.6" r=".8" fill="#fff" stroke="none"/>
+            </svg>
+          </span>
+          <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="#f2f3f5" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M1.5 5a11 11 0 0 1 15 0"/><path d="M4.3 8a7 7 0 0 1 9.4 0"/><circle cx="9" cy="11.3" r="1.3" fill="#f2f3f5" stroke="none"/></svg>
+          <svg width="27" height="13" viewBox="0 0 27 13" aria-hidden="true"><rect x=".75" y=".75" width="22.5" height="11.5" rx="3.5" fill="none" stroke="#f2f3f5" stroke-opacity=".6" stroke-width="1.5"/><rect x="3" y="3" width="15" height="7" rx="1.6" fill="#f2f3f5"/><rect x="24.6" y="4.3" width="1.8" height="4.4" rx=".9" fill="#f2f3f5" fill-opacity=".6"/></svg>
+          <span>Mon 30 Nov&nbsp; 20:14</span>
+        </div>
+      </div>
+
+      <div class="menu">
+        <div class="hi"><span>Pause</span></div>
+        <div><span>Settings…</span><kbd>⌘,</kbd></div>
+        <div><span>Launch at Login</span></div>
+        <div class="sep"></div>
+        <div class="dim"><span>termstats Desktop 0.1.0 · core 0.12.0</span></div>
+        <div class="sep"></div>
+        <div><span>Quit termstats Desktop</span><kbd>⌘Q</kbd></div>
+      </div>
+
+      <div class="icons">
+        <div class="icon">
+          <svg width="64" height="56" viewBox="0 0 64 56" aria-hidden="true">
+            <defs><linearGradient id="hd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#eef0f4"/><stop offset="1" stop-color="#b8bcc6"/></linearGradient></defs>
+            <rect x="2" y="10" width="60" height="38" rx="7" fill="url(#hd)"/><rect x="2" y="38" width="60" height="10" rx="5" fill="#9ea3ae"/>
+            <circle cx="52" cy="43" r="2" fill="#5ad16f"/></svg>
+          <span>Macintosh HD</span>
+        </div>
+        <div class="icon sel">
+          <svg width="64" height="54" viewBox="0 0 64 54" aria-hidden="true">
+            <path d="M3 9a5 5 0 0 1 5-5h15l6 6h27a5 5 0 0 1 5 5v31a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" fill="#4fa3f0"/>
+            <path d="M3 17a5 5 0 0 1 5-5h48a5 5 0 0 1 5 5v29a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" fill="#6cb8f7"/></svg>
+          <span>Projects</span>
+        </div>
+        <div class="icon">
+          <svg width="52" height="62" viewBox="0 0 52 62" aria-hidden="true">
+            <path d="M4 2h30l14 14v42a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#f6f7f9"/>
+            <path d="M34 2v12a2 2 0 0 0 2 2h12z" fill="#d4d8df"/>
+            <rect x="8" y="24" width="34" height="26" rx="3" fill="#2a3550"/><path d="M8 44l10-10 8 7 6-5 10 8v3a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z" fill="#6cb8f7"/>
+            <circle cx="33" cy="31" r="3" fill="#f5bf48"/></svg>
+          <span>Screenshot.png</span>
+        </div>
+      </div>
+
+      <div class="dock">
+        <i style="background:linear-gradient(#5ec4ff,#1d6ff0)"></i>
+        <i style="background:linear-gradient(#ff8a65,#e0443e)"></i>
+        <i style="background:linear-gradient(#ffd66b,#f5a623)"></i>
+        <i style="background:linear-gradient(#7be38b,#28a745)"></i>
+        <i style="background:linear-gradient(#3a3f4b,#16181d);box-shadow:0 0 0 1px #4a4f5c inset,0 3px 8px rgba(0,0,0,.35)"></i>
+        <i style="background:linear-gradient(#c49bff,#7b4ae2)"></i>
+        <i style="background:linear-gradient(#eef0f4,#b8bcc6)"></i>
+      </div>
+
+      <div class="badge" style="left:72px; top:582px">1</div>
+      <div class="badge" style="right:126px; top:360px">2</div>
+      <div class="badge" style="right:524px; top:40px">3</div>
+    </div>
+  </div>
+  <div class="base"></div>
+
+  <div class="legend">
+    <div><span class="badge">1</span>The live termstats dashboard is the wallpaper</div>
+    <div><span class="badge">2</span>Your icons stay on top, clicks go through</div>
+    <div><span class="badge">3</span>Pause, settings and quit from the menu bar</div>
+  </div>
+</div>
+</body>
+</html>
