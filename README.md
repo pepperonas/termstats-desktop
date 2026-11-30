@@ -1,5 +1,5 @@
 <div align="center">
-<img src="docs/images/mockup.png" alt="termstats Desktop mockup: the termstats dashboard as the wallpaper of a MacBook, desktop icons on top, the menu-bar item open with Pause, Settings, Launch at Login and Quit" width="100%"/>
+<img src="docs/images/mockup.png" alt="termstats Desktop mockup: a MacBook desktop with a normal wallpaper, the termstats dashboard drawn over it at 55 % background opacity so the wallpaper shows through, a Finder window and the desktop icons in front, the menu-bar item open" width="100%"/>
 </div>
 
 # termstats Desktop

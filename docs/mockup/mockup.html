@@ -2,8 +2,15 @@
 <!--
   Source of docs/images/mockup.png (the README's top picture).
   Render: python3 -m http.server -d docs 8765, open http://localhost:8765/mockup/mockup.html,
-  screenshot the element #shot (Playwright) and save it as docs/images/mockup.png.
-  The dashboard is the real capture docs/images/desktop.png; everything around it is drawn here.
+  screenshot the element #shot (Playwright, deviceScaleFactor 1.5) and save it as docs/images/mockup.png.
+
+  Layers, back to front, as on a real Mac:
+    1. a normal wallpaper (drawn here as SVG, nothing from Apple)
+    2. termstats Desktop: the theme background at 55 % ("Background opacity" setting) over the
+       whole screen, and the dashboard's content on top of it. The content is the real capture
+       docs/images/desktop.png with its background keyed out (dashboard-layer.png:
+       magick desktop.png -channel A -fx 'a<0.93?0:a' +channel dashboard-layer.png)
+    3. Finder's desktop icons, an ordinary app window, menu bar and Dock
 -->
 <html lang="en">
 <head>
@@ -11,93 +18,190 @@
 <title>termstats Desktop mockup</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: #0d0f14; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
-  #shot { width: 1600px; padding: 56px 64px 44px; background: radial-gradient(1200px 600px at 50% 0%, #1d2333 0%, #0d0f14 70%); }
+  body { background: #e9ebef; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  #shot { width: 1600px; padding: 54px 70px 46px; background: linear-gradient(#f4f5f8, #e3e6ec); }
 
-  /* laptop */
-  .lid { width: 1472px; margin: 0 auto; padding: 18px 18px 22px; border-radius: 28px 28px 8px 8px;
-         background: linear-gradient(#2b2e35, #1c1e23); box-shadow: 0 0 0 1px #3a3e47 inset, 0 40px 80px rgba(0,0,0,.55); position: relative; }
-  .lid::before { content: ""; position: absolute; top: 7px; left: 50%; width: 7px; height: 7px; margin-left: -3px;
-                 border-radius: 50%; background: #0b0c0f; box-shadow: 0 0 0 1px #33363d; }
-  .base { width: 1520px; height: 22px; margin: 0 -24px; border-radius: 0 0 22px 22px;
-          background: linear-gradient(#3a3d44, #202227 70%); box-shadow: 0 18px 40px rgba(0,0,0,.5); position: relative; }
-  .base::before { content: ""; position: absolute; left: 50%; top: 0; width: 220px; height: 8px; margin-left: -110px;
-                  border-radius: 0 0 10px 10px; background: #17181c; }
+  .title { text-align: center; color: #15171c; font-size: 31px; font-weight: 700; letter-spacing: -.4px; }
+  .sub { text-align: center; color: #5b606b; font-size: 17px; margin: 8px 0 34px; }
 
-  /* screen */
-  .screen { position: relative; height: 700px; border-radius: 10px; overflow: hidden;
-            background: radial-gradient(900px 500px at 80% 110%, #3a2a5a 0%, transparent 60%),
-                        radial-gradient(800px 600px at 0% 100%, #173a4a 0%, transparent 60%),
-                        linear-gradient(160deg, #1a2030 0%, #121620 100%); }
-  .dash { position: absolute; left: 50%; top: 52px; width: 1360px; margin-left: -680px; border-radius: 6px;
-          opacity: .96; }
+  /* MacBook */
+  .lid { width: 1460px; margin: 0 auto; padding: 14px 14px 18px; border-radius: 26px 26px 6px 6px; position: relative;
+         background: #0b0b0d; box-shadow: 0 0 0 2px #b9bcc3, 0 0 0 3px #8e9199, 0 50px 90px rgba(20,25,40,.35); }
+  .base { width: 1560px; height: 20px; margin: 0 -50px; border-radius: 2px 2px 20px 20px; position: relative;
+          background: linear-gradient(#e2e4e8, #b5b8bf 55%, #8d9098); box-shadow: 0 22px 40px rgba(20,25,40,.28); }
+  .base::before { content: ""; position: absolute; left: 50%; top: 0; width: 200px; height: 7px; margin-left: -100px;
+                  border-radius: 0 0 9px 9px; background: linear-gradient(#a3a6ad, #c9cbd0); }
+
+  .screen { position: relative; height: 760px; border-radius: 9px; overflow: hidden; }
+  .notch { position: absolute; top: 0; left: 50%; width: 190px; height: 30px; margin-left: -95px; z-index: 20;
+           background: #0b0b0d; border-radius: 0 0 12px 12px; }
+  .layer { position: absolute; inset: 0; }
+  .wall svg { width: 100%; height: 100%; display: block; }
+  /* termstats Desktop: theme bg #1b1c26 at 55 % over the whole screen (the app also fills the margins) */
+  .ts-bg { background: rgba(27,28,38,.55); }
+  .ts-dash { position: absolute; left: 50%; top: 58px; width: 1380px; margin-left: -690px; }
 
   /* menu bar */
-  .menubar { position: absolute; inset: 0 0 auto 0; height: 30px; display: flex; align-items: center; gap: 22px;
-             padding: 0 18px; font-size: 14px; color: #f2f3f5; background: rgba(20,22,28,.55);
-             backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); z-index: 5; }
+  .menubar { position: absolute; inset: 0 0 auto 0; height: 30px; display: flex; align-items: center; gap: 20px; z-index: 15;
+             padding: 0 16px; font-size: 13.5px; color: #fff; background: rgba(30,30,40,.28);
+             backdrop-filter: blur(28px) saturate(1.6); -webkit-backdrop-filter: blur(28px) saturate(1.6); }
   .menubar b { font-weight: 700; }
-  .menubar .right { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+  .menubar .right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
   .menubar svg { display: block; }
-  .item-active { padding: 3px 8px; margin: 0 -8px; border-radius: 6px; background: rgba(255,255,255,.22); }
+  .item-active { padding: 3px 7px; margin: 0 -7px; border-radius: 5px; background: rgba(255,255,255,.25); }
 
-  /* dropdown */
-  .menu { position: absolute; top: 36px; right: 214px; width: 300px; padding: 6px; border-radius: 11px; z-index: 6;
-          background: rgba(40,43,52,.88); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
-          box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 18px 50px rgba(0,0,0,.55); font-size: 14px; color: #eceef2; }
-  .menu div { display: flex; justify-content: space-between; padding: 5px 10px; border-radius: 6px; }
-  .menu .hi { background: #3d6fe0; color: #fff; }
-  .menu .dim { color: #8d929e; font-size: 13px; }
-  .menu .sep { height: 1px; padding: 0; margin: 5px 10px; background: rgba(255,255,255,.12); border-radius: 0; }
-  .menu kbd { font-family: inherit; color: inherit; opacity: .6; }
+  .menu { position: absolute; top: 34px; right: 196px; width: 292px; padding: 5px; border-radius: 10px; z-index: 16;
+          background: rgba(44,46,56,.78); backdrop-filter: blur(30px) saturate(1.5); -webkit-backdrop-filter: blur(30px) saturate(1.5);
+          box-shadow: 0 0 0 .5px rgba(255,255,255,.22) inset, 0 0 0 1px rgba(0,0,0,.4), 0 16px 44px rgba(0,0,0,.45);
+          font-size: 13.5px; color: #eceef2; }
+  .menu div { display: flex; justify-content: space-between; padding: 4px 10px; border-radius: 5px; }
+  .menu .hi { background: #2f6ee6; color: #fff; }
+  .menu .dim { color: #9a9fab; font-size: 12.5px; }
+  .menu .sep { height: 1px; padding: 0; margin: 4px 10px; background: rgba(255,255,255,.12); border-radius: 0; }
+  .menu kbd { font-family: inherit; opacity: .55; }
 
-  /* desktop icons, above the dashboard */
-  .icons { position: absolute; right: 24px; top: 250px; display: flex; flex-direction: column; gap: 22px; z-index: 4; }
-  .icon { width: 96px; text-align: center; font-size: 12.5px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
-  .icon svg { display: block; margin: 0 auto 6px; filter: drop-shadow(0 4px 8px rgba(0,0,0,.45)); }
-  .icon span { padding: 1px 6px; border-radius: 4px; }
-  .icon.sel span { background: #3d6fe0; text-shadow: none; }
-  .icon.sel svg { outline: 2px solid rgba(255,255,255,.35); outline-offset: 3px; border-radius: 8px; }
+  /* desktop icons (Finder, above the dashboard) */
+  .icons { position: absolute; right: 22px; top: 300px; display: flex; flex-direction: column; gap: 20px; z-index: 6; }
+  .icon { width: 96px; text-align: center; font-size: 12px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.85); }
+  .icon svg { display: block; margin: 0 auto 5px; filter: drop-shadow(0 3px 6px rgba(0,0,0,.4)); }
+  .icon span { padding: 1px 5px; border-radius: 4px; }
+  .icon.sel span { background: #2f6ee6; text-shadow: none; }
+
+  /* an ordinary app window in front of the dashboard */
+  .win { position: absolute; left: 64px; top: 404px; width: 470px; height: 268px; z-index: 8; border-radius: 11px; overflow: hidden;
+         background: #1f2026; box-shadow: 0 0 0 .5px rgba(255,255,255,.18) inset, 0 0 0 1px rgba(0,0,0,.55), 0 26px 60px rgba(0,0,0,.5);
+         display: grid; grid-template-columns: 150px 1fr; font-size: 12.5px; color: #e4e6ea; }
+  .win .side { background: rgba(50,52,62,.92); padding: 40px 10px 0; }
+  .win .side p { color: #8c919c; font-size: 11px; font-weight: 600; margin: 0 6px 5px; }
+  .win .side div { padding: 4px 8px; border-radius: 5px; display: flex; gap: 7px; align-items: center; }
+  .win .side div.on { background: rgba(255,255,255,.1); }
+  .win .side i { width: 13px; height: 11px; border-radius: 2px; background: #4fa3f0; display: inline-block; }
+  .win .lights { position: absolute; top: 13px; left: 13px; display: flex; gap: 8px; }
+  .win .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .win .main { padding: 12px 16px 0; }
+  .win .bar { display: flex; justify-content: space-between; align-items: center; height: 26px; margin-bottom: 12px; }
+  .win .bar b { font-size: 13.5px; }
+  .win .bar span { color: #8c919c; }
+  .win .row { display: grid; grid-template-columns: 1fr 70px 60px; padding: 5px 8px; border-radius: 5px; }
+  .win .row:nth-child(odd) { background: rgba(255,255,255,.035); }
+  .win .row span:not(:first-child) { color: #8c919c; text-align: right; }
+  .win .row.sel { background: #2f6ee6; }
+  .win .row.sel span { color: #fff !important; }
 
   /* dock */
-  .dock { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px;
-          padding: 9px 12px; border-radius: 22px; background: rgba(255,255,255,.12);
-          backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); box-shadow: 0 0 0 1px rgba(255,255,255,.14); z-index: 4; }
-  .dock i { width: 48px; height: 48px; border-radius: 13px; display: block; box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+  .dock { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 9px; z-index: 9;
+          padding: 8px 11px; border-radius: 21px; background: rgba(255,255,255,.18);
+          backdrop-filter: blur(26px) saturate(1.6); -webkit-backdrop-filter: blur(26px) saturate(1.6);
+          box-shadow: 0 0 0 .5px rgba(255,255,255,.35) inset, 0 0 0 1px rgba(0,0,0,.18), 0 10px 30px rgba(0,0,0,.25); }
+  .dock i { width: 50px; height: 50px; border-radius: 12px; display: block; position: relative;
+            box-shadow: 0 0 0 .5px rgba(255,255,255,.3) inset, 0 3px 8px rgba(0,0,0,.3); }
+  .dock i::after { content: ""; position: absolute; inset: 0; border-radius: 12px; background: linear-gradient(rgba(255,255,255,.28), transparent 50%); }
 
   /* callouts */
-  .badge { position: absolute; z-index: 7; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
-           font: 700 17px/1 -apple-system, sans-serif; color: #10131a; background: #f5bf48;
-           box-shadow: 0 0 0 4px rgba(245,191,72,.28), 0 6px 16px rgba(0,0,0,.5); }
-  .legend { display: flex; justify-content: center; gap: 46px; margin-top: 34px; color: #d7dae1; font-size: 17px; }
-  .legend div { display: flex; align-items: center; gap: 12px; }
-  .legend .badge { position: static; width: 28px; height: 28px; font-size: 15px; }
-  .title { text-align: center; color: #fff; font-size: 30px; font-weight: 700; letter-spacing: -.3px; margin-bottom: 30px; }
-  .title span { color: #8fa8ff; }
+  .badge { position: absolute; z-index: 18; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+           font: 700 15px/1 -apple-system, sans-serif; color: #10131a; background: #ffd25c;
+           box-shadow: 0 0 0 3px rgba(255,210,92,.35), 0 4px 12px rgba(0,0,0,.45); }
+  .legend { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: 38px; margin-top: 36px; color: #2a2d35; font-size: 16px; }
+  .legend div { display: flex; align-items: center; gap: 11px; }
+  .legend .badge { position: static; width: 26px; height: 26px; font-size: 14px; box-shadow: none; }
 </style>
 </head>
 <body>
 <div id="shot">
-  <div class="title">termstats Desktop <span>·</span> your Mac's vital signs, right on the desktop</div>
+  <div class="title">termstats Desktop</div>
+  <div class="sub">Your Mac's vital signs as a translucent layer between the wallpaper and your windows</div>
 
   <div class="lid">
     <div class="screen">
-      <img class="dash" src="../images/desktop.png" alt="">
+      <!-- 1. an ordinary wallpaper -->
+      <div class="layer wall">
+        <svg viewBox="0 0 1432 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#2b4fa8"/><stop offset=".38" stop-color="#7a6bc4"/>
+              <stop offset=".62" stop-color="#f08b9b"/><stop offset=".8" stop-color="#ffb877"/><stop offset="1" stop-color="#ffd59a"/>
+            </linearGradient>
+            <radialGradient id="sun" cx=".5" cy=".5" r=".5">
+              <stop offset="0" stop-color="#fff6d8"/><stop offset=".35" stop-color="#ffe2a0"/><stop offset="1" stop-color="#ffd08a" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#ffb98a"/><stop offset=".5" stop-color="#7d6ab8"/><stop offset="1" stop-color="#253a7a"/>
+            </linearGradient>
+          </defs>
+          <rect width="1432" height="760" fill="url(#sky)"/>
+          <circle cx="930" cy="470" r="250" fill="url(#sun)"/>
+          <circle cx="930" cy="470" r="62" fill="#fff4d2"/>
+          <path d="M0 470 L120 400 L210 430 L330 330 L430 410 L520 370 L640 450 L760 380 L860 440 L990 350 L1110 420 L1220 360 L1330 420 L1432 380 L1432 760 L0 760Z" fill="#b770a6" opacity=".75"/>
+          <path d="M0 520 L150 440 L260 490 L380 420 L520 500 L650 450 L780 515 L900 460 L1040 510 L1170 440 L1300 500 L1432 450 L1432 760 L0 760Z" fill="#6b4d97"/>
+          <path d="M0 560 C200 530 330 575 520 552 C700 530 880 572 1060 548 C1220 528 1340 560 1432 545 L1432 760 L0 760Z" fill="#3a3573"/>
+          <rect y="585" width="1432" height="175" fill="url(#lake)"/>
+          <ellipse cx="930" cy="620" rx="120" ry="9" fill="#fff1cc" opacity=".55"/>
+          <ellipse cx="930" cy="648" rx="70" ry="5" fill="#fff1cc" opacity=".35"/>
+          <path d="M0 585 C220 600 420 578 640 592 C860 606 1100 580 1432 594 L1432 600 C1100 588 860 614 640 600 C420 586 220 608 0 593Z" fill="#2b2860" opacity=".6"/>
+        </svg>
+      </div>
+
+      <!-- 2. termstats Desktop -->
+      <div class="layer ts-bg"></div>
+      <img class="ts-dash" src="dashboard-layer.png" alt="">
+
+      <!-- 3. Finder, windows, menu bar, Dock -->
+      <div class="icons">
+        <div class="icon">
+          <svg width="62" height="54" viewBox="0 0 64 56" aria-hidden="true">
+            <defs><linearGradient id="hd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f1f2f5"/><stop offset="1" stop-color="#b9bdc6"/></linearGradient></defs>
+            <rect x="2" y="10" width="60" height="38" rx="7" fill="url(#hd)"/><rect x="2" y="38" width="60" height="10" rx="5" fill="#9ea3ae"/>
+            <circle cx="52" cy="43" r="2" fill="#5ad16f"/></svg>
+          <span>Macintosh HD</span>
+        </div>
+        <div class="icon sel">
+          <svg width="62" height="52" viewBox="0 0 64 54" aria-hidden="true">
+            <path d="M3 9a5 5 0 0 1 5-5h15l6 6h27a5 5 0 0 1 5 5v31a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" fill="#3f97ec"/>
+            <path d="M3 17a5 5 0 0 1 5-5h48a5 5 0 0 1 5 5v29a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" fill="#68b4f6"/></svg>
+          <span>Projects</span>
+        </div>
+        <div class="icon">
+          <svg width="50" height="60" viewBox="0 0 52 62" aria-hidden="true">
+            <path d="M4 2h30l14 14v42a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#f6f7f9"/>
+            <path d="M34 2v12a2 2 0 0 0 2 2h12z" fill="#d4d8df"/>
+            <rect x="8" y="24" width="34" height="26" rx="3" fill="#2a3550"/><path d="M8 44l10-10 8 7 6-5 10 8v3a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z" fill="#6cb8f7"/>
+            <circle cx="33" cy="31" r="3" fill="#f5bf48"/></svg>
+          <span>Screenshot.png</span>
+        </div>
+      </div>
+
+      <div class="win">
+        <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+        <div class="side">
+          <p>Favourites</p>
+          <div><i></i>Desktop</div>
+          <div class="on"><i></i>Projects</div>
+          <div><i></i>Downloads</div>
+          <div><i></i>Documents</div>
+        </div>
+        <div class="main">
+          <div class="bar"><b>Projects</b><span>6 items</span></div>
+          <div class="row"><span>budget-2027.numbers</span><span>84 KB</span><span>Today</span></div>
+          <div class="row sel"><span>holiday-photos</span><span>--</span><span>Today</span></div>
+          <div class="row"><span>notes.md</span><span>3 KB</span><span>Mon</span></div>
+          <div class="row"><span>presentation.key</span><span>12 MB</span><span>Fri</span></div>
+          <div class="row"><span>recipes</span><span>--</span><span>12 Nov</span></div>
+          <div class="row"><span>scan-001.pdf</span><span>640 KB</span><span>2 Nov</span></div>
+        </div>
+      </div>
 
       <div class="menubar">
         <b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
         <div class="right">
-          <!-- the app's menu-bar item: a gauge (SF Symbol gauge.with.dots.needle.33percent, redrawn) -->
+          <!-- the app's menu-bar item: a gauge -->
           <span class="item-active">
-            <svg width="20" height="18" viewBox="0 0 20 18" aria-hidden="true" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round">
+            <svg width="19" height="17" viewBox="0 0 20 18" aria-hidden="true" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round">
               <path d="M2.5 14.5a8 8 0 1 1 15 0"/><path d="M10 11 6.2 6.6"/><circle cx="10" cy="11.4" r="1.4" fill="#fff" stroke="none"/>
-              <circle cx="4.6" cy="10.6" r=".8" fill="#fff" stroke="none"/><circle cx="15.4" cy="10.6" r=".8" fill="#fff" stroke="none"/>
-              <circle cx="10" cy="4.6" r=".8" fill="#fff" stroke="none"/>
             </svg>
           </span>
-          <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="#f2f3f5" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <path d="M1.5 5a11 11 0 0 1 15 0"/><path d="M4.3 8a7 7 0 0 1 9.4 0"/><circle cx="9" cy="11.3" r="1.3" fill="#f2f3f5" stroke="none"/></svg>
-          <svg width="27" height="13" viewBox="0 0 27 13" aria-hidden="true"><rect x=".75" y=".75" width="22.5" height="11.5" rx="3.5" fill="none" stroke="#f2f3f5" stroke-opacity=".6" stroke-width="1.5"/><rect x="3" y="3" width="15" height="7" rx="1.6" fill="#f2f3f5"/><rect x="24.6" y="4.3" width="1.8" height="4.4" rx=".9" fill="#f2f3f5" fill-opacity=".6"/></svg>
+          <svg width="17" height="13" viewBox="0 0 18 14" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M1.5 5a11 11 0 0 1 15 0"/><path d="M4.3 8a7 7 0 0 1 9.4 0"/><circle cx="9" cy="11.3" r="1.3" fill="#fff" stroke="none"/></svg>
+          <svg width="26" height="12" viewBox="0 0 27 13" aria-hidden="true"><rect x=".75" y=".75" width="22.5" height="11.5" rx="3.5" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.5"/><rect x="3" y="3" width="15" height="7" rx="1.6" fill="#fff"/><rect x="24.6" y="4.3" width="1.8" height="4.4" rx=".9" fill="#fff" fill-opacity=".6"/></svg>
           <span>Mon 30 Nov&nbsp; 20:14</span>
         </div>
       </div>
@@ -112,51 +216,32 @@
         <div><span>Quit termstats Desktop</span><kbd>⌘Q</kbd></div>
       </div>
 
-      <div class="icons">
-        <div class="icon">
-          <svg width="64" height="56" viewBox="0 0 64 56" aria-hidden="true">
-            <defs><linearGradient id="hd" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#eef0f4"/><stop offset="1" stop-color="#b8bcc6"/></linearGradient></defs>
-            <rect x="2" y="10" width="60" height="38" rx="7" fill="url(#hd)"/><rect x="2" y="38" width="60" height="10" rx="5" fill="#9ea3ae"/>
-            <circle cx="52" cy="43" r="2" fill="#5ad16f"/></svg>
-          <span>Macintosh HD</span>
-        </div>
-        <div class="icon sel">
-          <svg width="64" height="54" viewBox="0 0 64 54" aria-hidden="true">
-            <path d="M3 9a5 5 0 0 1 5-5h15l6 6h27a5 5 0 0 1 5 5v31a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" fill="#4fa3f0"/>
-            <path d="M3 17a5 5 0 0 1 5-5h48a5 5 0 0 1 5 5v29a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" fill="#6cb8f7"/></svg>
-          <span>Projects</span>
-        </div>
-        <div class="icon">
-          <svg width="52" height="62" viewBox="0 0 52 62" aria-hidden="true">
-            <path d="M4 2h30l14 14v42a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#f6f7f9"/>
-            <path d="M34 2v12a2 2 0 0 0 2 2h12z" fill="#d4d8df"/>
-            <rect x="8" y="24" width="34" height="26" rx="3" fill="#2a3550"/><path d="M8 44l10-10 8 7 6-5 10 8v3a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z" fill="#6cb8f7"/>
-            <circle cx="33" cy="31" r="3" fill="#f5bf48"/></svg>
-          <span>Screenshot.png</span>
-        </div>
-      </div>
-
       <div class="dock">
-        <i style="background:linear-gradient(#5ec4ff,#1d6ff0)"></i>
+        <i style="background:linear-gradient(#6fd0ff,#1a73e8)"></i>
+        <i style="background:linear-gradient(#ffffff,#d9dde4)"></i>
         <i style="background:linear-gradient(#ff8a65,#e0443e)"></i>
         <i style="background:linear-gradient(#ffd66b,#f5a623)"></i>
         <i style="background:linear-gradient(#7be38b,#28a745)"></i>
-        <i style="background:linear-gradient(#3a3f4b,#16181d);box-shadow:0 0 0 1px #4a4f5c inset,0 3px 8px rgba(0,0,0,.35)"></i>
+        <i style="background:linear-gradient(#3a3f4b,#121418)"></i>
         <i style="background:linear-gradient(#c49bff,#7b4ae2)"></i>
-        <i style="background:linear-gradient(#eef0f4,#b8bcc6)"></i>
+        <i style="background:linear-gradient(#9aa3b2,#5b6472)"></i>
       </div>
 
-      <div class="badge" style="left:72px; top:582px">1</div>
-      <div class="badge" style="right:126px; top:360px">2</div>
-      <div class="badge" style="right:524px; top:40px">3</div>
+      <div class="notch"></div>
+
+      <div class="badge" style="left:620px; top:640px">1</div>
+      <div class="badge" style="left:760px; top:300px">2</div>
+      <div class="badge" style="left:540px; top:390px">3</div>
+      <div class="badge" style="right:520px; top:38px">4</div>
     </div>
   </div>
   <div class="base"></div>
 
   <div class="legend">
-    <div><span class="badge">1</span>The live termstats dashboard is the wallpaper</div>
-    <div><span class="badge">2</span>Your icons stay on top, clicks go through</div>
-    <div><span class="badge">3</span>Pause, settings and quit from the menu bar</div>
+    <div><span class="badge">1</span>Your wallpaper shows through</div>
+    <div><span class="badge">2</span>termstats live, at 55 % background opacity</div>
+    <div><span class="badge">3</span>Windows and icons stay in front</div>
+    <div><span class="badge">4</span>Pause and settings in the menu bar</div>
   </div>
 </div>
 </body>

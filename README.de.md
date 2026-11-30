@@ -1,5 +1,5 @@
 <div align="center">
-<img src="docs/images/mockup.png" alt="termstats Desktop als Mockup: das termstats-Dashboard als Hintergrund eines MacBooks, die Schreibtischsymbole darüber, das Menüleisten-Menü offen mit Pausieren, Einstellungen, Bei Anmeldung starten und Beenden" width="100%"/>
+<img src="docs/images/mockup.png" alt="termstats Desktop als Mockup: ein MacBook-Schreibtisch mit normalem Hintergrundbild, darüber das termstats-Dashboard mit 55 % Hintergrund-Deckkraft, sodass das Bild durchscheint, davor ein Finder-Fenster und die Schreibtischsymbole, das Menüleisten-Menü offen" width="100%"/>
 </div>
 
 # termstats Desktop
