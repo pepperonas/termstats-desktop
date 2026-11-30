@@ -52,7 +52,7 @@ Pausieren/Fortsetzen, Einstellungen …, Bei Anmeldung starten, die Version und 
 andere steht im Einstellungsfenster, und jede Änderung gilt sofort.
 
 > **Stand: 0.1.0, früh.** Gebaut und im täglichen Einsatz auf einem Mac; vieles hat noch kein
-> Mensch durchgeklickt, und ein signiertes Release gibt es noch nicht. Siehe
+> Mensch durchgeklickt, und Releases sind ad hoc signiert, nicht notarisiert. Siehe
 > [Grenzen](#grenzen) und [`docs/OPEN.md`](docs/OPEN.md).
 
 ## Inhalt
@@ -98,8 +98,6 @@ andere steht im Einstellungsfenster, und jede Änderung gilt sofort.
 ## Installation
 
 ### Aus einem Release
-
-> Noch ist kein Release veröffentlicht. Bis dahin aus dem Quelltext bauen (unten).
 
 1. `termstats-Desktop-vX.Y.Z-macOS-arm64.zip` unter
    [Releases](https://github.com/pepperonas/termstats-desktop/releases) laden und auf Wunsch mit
@@ -286,8 +284,7 @@ Die vollständige Liste steht in [`docs/OPEN.md`](docs/OPEN.md).
   Manager, Mission Control, Schreibtisch-Widgets, Vollbild-Spaces, ein echter Ruhezustand mit
   Aufwachen und Sperren/Entsperren (die Pausenlogik lief mit simulierten Bedingungen), die
   Mikrofon-Ansichten mit echtem Mikrofon und das Einschalten von „Bei Anmeldung starten“.
-- Der Release-Workflow ist noch nicht gelaufen. Die CI (Rust-Kern, Tests, App-Bundle mit Xcode 16
-  auf einem macOS-Runner von GitHub) ist seit dem 30.11.2026 grün.
+- CI und Release-Workflow laufen seit dem 30.11.2026 auf den macOS-Runnern von GitHub (Xcode 16).
 
 ## Entwicklung
 

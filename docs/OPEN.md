@@ -3,13 +3,13 @@
 Written by the session that built the app, from its review ledger. Nothing here was checked
 by a person yet; the Mac was locked for most of the build.
 
-## Release not published yet
+## CI and release
 - **CI passes since 2026-11-30** (run 46490863180: Rust core, 209 tests, app bundle with Xcode 16
   on a GitHub macOS runner). While the repo was private GitHub refused every job (billing); public
   repos run free. macOS arm64 runners can queue for a long time - the first attempt was cancelled
   after 15 min without a runner, the re-run passed.
-- **The release workflow for v0.1.0 has not run.** `gh run rerun 44090778989` (or push the tag
-  again) publishes the zip; the tag points at 3fd4784, before the docs-only commits.
+- **v0.1.0 released 2026-11-30** (re-run of release run 44090778989, from tag commit 3fd4784):
+  zip 918 KB + .sha256, checksum and ad-hoc signature checked after download.
 
 ## To check by hand
 1. Menu: Pause/Resume, Settings…, Launch at Login, Quit.

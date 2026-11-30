@@ -11,7 +11,8 @@ and a **patch** bump (`0.1.x`) never does.
 ## [Unreleased]
 
 ### Added
-- MIT license, contributing notes and this changelog; the repository is public.
+- MIT license, contributing notes and this changelog; the repository is public and the
+  v0.1.0 release (zip + SHA-256) is published.
 
 ### Changed
 - README (English and German) reorganised: features, usage, pausing, how it works,

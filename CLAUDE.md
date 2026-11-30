@@ -19,8 +19,8 @@ this Mac in `/Applications` and left running with default settings since 2026-11
 
 **Where things stand (2026-11-17, after the final review):** 209 tests (`swift run DesktopTests`),
 core pinned to termstats `v0.12.0` (ABI 2), tag `v0.1.0` on main. **Read `docs/OPEN.md` before
-changing anything**: CI passes since 2026-11-30 (repo public, Xcode 16 runner), the release
-workflow has not run yet, nothing was checked by a person (menu, settings window, display changes, real
+changing anything**: CI passes since 2026-11-30 (repo public, Xcode 16 runner), v0.1.0 is
+released on GitHub, nothing was checked by a person (menu, settings window, display changes, real
 sleep/lock, Stage Manager and friends), and the real microphone path has never run - only a
 generated signal through the same feed. Measured: dashboard 0.46 % of a core installed (0.00 s
 per minute while paused), audio views 2.3-3.7 %, 66 MB of which ~50 MB wired. The build's working
@@ -121,8 +121,8 @@ Scripts/package_release.sh v$(cat VERSION)
 - CI/release on GitHub Actions: while the repo was private (until 2026-11-30) every job was refused
   for billing. Public since then; CI passed on the first run that got a runner (Xcode 16 Swift
   compiles the code). ⚠️ macOS arm64 runners can stay unavailable for 15 min, the job is then
-  cancelled with "not acquired by Runner" - just re-run. The v0.1.0 release run has not been
-  re-run yet (needs the user's go: it publishes a release).
+  cancelled with "not acquired by Runner" - just re-run. v0.1.0 was released on 2026-11-30
+  (re-run of the tag's release run; zip + .sha256 on the GitHub release).
 
 ## The core pin
 

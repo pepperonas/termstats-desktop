@@ -52,7 +52,7 @@ Login, the version and Quit. Everything else is in the settings window, and ever
 at once.
 
 > **Status: 0.1.0, early.** Built and in daily use on one Mac; much of it has not been clicked
-> through by a person yet, and no signed release has been published. See
+> through by a person yet, and releases are signed ad-hoc, not notarised. See
 > [Known limits](#known-limits) and [`docs/OPEN.md`](docs/OPEN.md).
 
 ## Contents
@@ -98,8 +98,6 @@ at once.
 ## Installation
 
 ### From a release
-
-> No release has been published yet. Until one is, build from source (below).
 
 1. Download `termstats-Desktop-vX.Y.Z-macOS-arm64.zip` from the
    [releases](https://github.com/pepperonas/termstats-desktop/releases) and, if you like, check it
@@ -281,8 +279,7 @@ The full list is in [`docs/OPEN.md`](docs/OPEN.md).
   Control, desktop widgets, full-screen spaces, a real sleep/wake and lock/unlock cycle (the pause
   logic was driven with simulated conditions), the microphone views with a real microphone, and
   switching Launch at Login on.
-- The release workflow has not run yet. CI (Rust core, tests, app bundle with Xcode 16 on a
-  GitHub macOS runner) passes since 2026-11-30.
+- CI and the release workflow run on GitHub's macOS runners (Xcode 16) since 2026-11-30.
 
 ## Development
 
